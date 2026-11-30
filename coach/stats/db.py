@@ -191,7 +191,7 @@ class DB:
 
     def relevant_memories(self, query: str, limit: int = 25) -> list[str]:
         """Neueste Erinnerungen + die, die Wörter der Anfrage enthalten."""
-        mems = self.memories()
+        mems = [m for m in self.memories() if m.get("source") not in ("sprechen", "wortschatz")]  # stehen eigens im Prompt
         words = {w for w in query.lower().split() if len(w) > 3}
         scored = sorted(mems, key=lambda m: (-sum(w in m["text"].lower() for w in words), -m["id"]))
         return [m["text"] for m in scored[:limit]]

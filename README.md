@@ -164,6 +164,9 @@ LM Studio geht genauso (*Provider: LM Studio / OpenAI-kompatibel*, Server in LM 
 | „Yvara AI, weiter“ / „nochmal“ | Nächster Schritt / Schritt wiederholen |
 
 ### Coaching-Modi
+- **💬 Konversation (Standard):** Plaudern über alles. Yvara AI ist hier persönlicher Assistent statt Coach: erklärt,
+  plant, schreibt und übersetzt Texte, hilft bei Technik oder Hausaufgaben, übt Gespräche (z. B. Englisch). Fragen zum
+  Spiel beantwortet sie weiter wie ein Coach.
 - **🎙 Live-Coaching:** Yvara AI macht Calls im Spiel (Rotationen, Trades, Timeout bei Lauf-Serien).
 - **👀 Nur zuschauen:** Yvara AI ist komplett still, schaut zu (auch über Twitch) und gibt am Ende der Map / des Matches Feedback:
   was gut war, was schlecht war, was man besser machen sollte. Gut für Ligaspiele.
@@ -242,6 +245,23 @@ Tab **Lernen → Fortbildung starten** (oder `/learn start`). Yvara AI lernt dan
 Tipp: Laptop oder PC einfach laufen lassen. Mit `autolearn.max_hours` / `max_videos` kannst du ein Limit setzen.
 **Kosten beachten:** Jedes Video kostet je nach Länge grob 0,50 bis 2 € an API-Gebühren (lange VODs werden auf
 `max_minutes_per_video` Minuten verteilt angeschaut). Günstiger: `study.effort: low`, weniger `frames_per_window`, größeres `window_s`.
+
+**Fortbildung oder einzelne Lern-Session?** Fortbildung ist der Normalfall: einmal starten, Yvara AI sucht und schaut selbst,
+bis du stoppst. Die einzelne Lern-Session ist für genau *ein* Video, einen Live-Stream auf dem Bildschirm oder eure eigenen
+Scrims (Fehler-Analyse fürs Team). Oben in der App zeigt die Anzeige **🎓 … läuft / 💤 Lernt gerade nicht** jederzeit, ob sie
+gerade lernt. Nach Start und Stopp kommt ein Bestätigungs-Fenster.
+
+### 🗣️ Sprechtraining (ab 0.19)
+Tab **Lernen → Sprechtraining**:
+- **Übungssatz sprechen:** Yvara AI sagt einen Satz in zwei Versionen (leicht anderes Tempo / anderer Ausdruck). Du wählst,
+  was natürlicher klingt, und sie übernimmt diese Einstellung. Optional ein Kommentar („zu schnell“, „sag lieber …“).
+- **Neue Ausdrücke lernen:** erweitert ihren Wortschatz (Alltag, Gamer-Sprache, Hype, Englisch), sie nutzt ihn dann im Gespräch.
+- **Im Gespräch lernen:** Sag einfach „sag lieber Digga“, „du redest zu lang“, „klingt wie ein Roboter“ – daraus wird eine
+  Sprech-Regel. Im Chat geht das auch mit 👍/👎 unter jeder Antwort.
+
+Ehrlich gesagt: Die Stimme selbst wird dadurch nicht neu „trainiert“. Am meisten hilft für eine natürlichere Stimme eine bessere
+Aufnahme (Einstellungen → Stimme: 20–30 s, ruhiger Raum, normal und lebendig sprechen). Das Sprechtraining stimmt Tempo und
+Ausdruck ab und verbessert, *was* und *wie* sie redet (Wortwahl, Länge, Ton).
 
 ---
 

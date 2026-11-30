@@ -36,6 +36,7 @@
   <main class="main">
     <header class="top">
       <div id="matchBadge" class="badge">Kein Match</div>
+      <div id="learnBadge" class="badge learn" title="Zeigt, ob Yvara AI gerade lernt – klicken öffnet „Lernen“">💤 Lernt gerade nicht</div>
       <div id="focusBadge" class="badge hidden"></div>
       <div id="brainBadge" class="badge brain-bad hidden" title="Klicken für Einstellungen"></div>
       <div id="discordBadge" class="badge brain-bad hidden"></div>
@@ -71,7 +72,7 @@
       </div>
       <h3 class="sec">Modus</h3>
       <div class="tiles" id="modeTiles">
-        <button class="tile" data-mode="talk"><span class="ic">💬</span><b>Konversation</b><small>Einfach quatschen, keine Spiel-Tipps</small></button>
+        <button class="tile" data-mode="talk"><span class="ic">💬</span><b>Konversation</b><small>Plaudern über alles – Assistent statt Coach</small></button>
         <button class="tile" data-mode="live"><span class="ic">🎙️</span><b>Match</b><small>Live-Calls im Spiel</small></button>
         <button class="tile" data-mode="teach"><span class="ic">🏋️</span><b>Training</b><small>Schritt für Schritt üben</small></button>
         <button class="tile" data-mode="observe"><span class="ic">👀</span><b>Zuschauen</b><small>Still, Feedback nach der Runde</small></button>
@@ -202,6 +203,14 @@
       <ul id="lpHistory" class="hist"></ul>
       <p class="hint">Der Verlauf liegt in <code>data/library</code> und bleibt bei Updates erhalten.</p>
       <hr style="border-color:var(--line);margin:16px 0">
+      <div class="explain">
+        <b>Welche Lern-Art soll ich nehmen?</b>
+        <p><b>🎓 Fortbildung (empfohlen):</b> Yvara AI sucht sich selbst passende Videos, schaut eins nach dem anderen und
+        entwickelt daraus eigene Taktiken – im Hintergrund, bis du stoppst. Einmal starten, fertig.</p>
+        <p><b>📚 Einzelne Lern-Session:</b> nur für <i>ein bestimmtes</i> Video, einen Live-Stream auf dem Bildschirm oder
+        <i>eure eigenen Scrims</i> (Fehler-Analyse fürs Team). Läuft einmal durch und hört dann auf.</p>
+        <p><b>🗣️ Sprechtraining:</b> übt Reden, lernt neue Ausdrücke und stimmt die Stimme natürlicher ab (ganz unten).</p>
+      </div>
       <label class="lbl">🎓 Fortbildungsmodus</label>
       <p class="hint">Yvara AI sucht selbst Videos (YouTube, CDL-VODs auf Twitch), schaut sie, lernt und entwickelt eigene Taktiken für euch – bis du stoppst. Geschickte Links schaut sie zuerst.</p>
       <label class="lbl">Spiel (nur dieses lernen)</label>
@@ -216,7 +225,7 @@
       <label class="lbl">Eigene Taktiken für dieses Team</label>
       <div id="alIdeas" class="md small"></div>
       <hr style="border-color:var(--line);margin:16px 0">
-      <label class="lbl">📚 Einzelne Lern-Session</label>
+      <details class="single"><summary>📚 Einzelne Lern-Session – bestimmtes Video, Live-Stream oder eigenes Scrim</summary>
       <p class="hint">Yvara AI schaut Pro-Matches, Streams, VODs, Highlights oder eure Scrims und lernt daraus.
       Für Live-Streams (Twitch, CDL, Discord-Übertragung) den Stream öffnen und „Bildschirm“ wählen.</p>
       <label class="lbl">Quelle</label>
@@ -227,10 +236,31 @@
       <label class="toggle"><input type="checkbox" id="stOwn"> Das ist UNSER Team (Fehler-Analyse ins Team-Gedächtnis)</label>
       <div class="row"><button id="stStart">▶ Lernen starten</button><button id="stStop" class="danger">■ Stop</button></div>
       <div id="stStatus" class="hint"></div>
+      </details>
       <label class="lbl">Playbooks</label>
       <div id="playbooks" class="md small"></div>
       <label class="lbl">Neueste Lektionen (<span id="lessonCount">0</span>)</label>
       <ul id="lessons" class="mems"></ul>
+      <hr style="border-color:var(--line);margin:16px 0">
+      <label class="lbl">🗣️ Sprechtraining</label>
+      <p class="hint">Yvara AI übt Reden: sie spricht einen Übungssatz in zwei Versionen (etwas anderes Tempo / Ausdruck) –
+      du wählst, was natürlicher klingt, und sie übernimmt das. Mit „Neue Ausdrücke lernen“ wächst ihr Wortschatz.
+      Sie lernt auch im Gespräch mit: sag einfach z. B. „sag lieber Digga“ oder „du redest zu lang“, oder nutze 👍/👎 im Chat.</p>
+      <div class="row"><select id="spLang"><option value="de">Deutsch</option><option value="en">English</option></select>
+        <button id="spPractice">🎤 Übungssatz sprechen</button></div>
+      <div id="spBox" class="practice hidden">
+        <p id="spLine" class="md"></p>
+        <div class="row"><button class="ghost" id="spPlayA">▶ Version A (jetzt)</button><button class="ghost" id="spPlayB">▶ Version B (neu)</button></div>
+        <input id="spNote" placeholder="Optional: was klang komisch? z. B. „zu schnell“, „sag lieber …“">
+        <div class="row"><button id="spPickA">A klingt besser</button><button id="spPickB">B klingt besser</button><button class="ghost" id="spPickNone">Beide gleich / nur Kommentar</button></div>
+      </div>
+      <div id="spVoice" class="hint"></div>
+      <div class="row"><input id="spTopic" class="grow" placeholder="Wortschatz-Thema (optional), z. B. Hype-Sprüche, Alltag, Englisch für Calls">
+        <button id="spVocab">📖 Neue Ausdrücke lernen</button></div>
+      <label class="lbl">Gelernte Sprech-Regeln</label>
+      <ul id="spRules" class="mems"></ul>
+      <label class="lbl">Wortschatz</label>
+      <ul id="spWords" class="mems"></ul>
     </div>
 
     <div class="tab hidden" id="tab-tactic">
@@ -419,6 +449,10 @@
   </div>
 </div>
 <div id="toasts" class="toasts"></div>
+<div id="notice" class="notice hidden" role="alertdialog" aria-live="assertive">
+  <div class="notice-box"><div class="notice-ic" id="noticeIc">✓</div><b id="noticeTitle"></b><p id="noticeText"></p>
+    <button class="small" id="noticeOk" type="button">OK</button></div>
+</div>
 <script src="/static/app.js"></script>
 </body>
 </html>

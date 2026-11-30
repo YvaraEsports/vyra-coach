@@ -235,3 +235,32 @@ label.mini { display: flex; flex-direction: column; font-size: 11px; color: var(
 .castgrid .toggle { display: flex; gap: 8px; align-items: flex-start; margin: 10px 0 4px; }
 .castprev::before { content: "Noch kein Bild – Bildquelle einstellen und „Vorschau aktualisieren“"; position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 13px; text-align: center; padding: 20px; }
 .castprev img { position: relative; }
+
+/* Lern-Anzeige oben: lernt sie gerade? */
+.badge.learn { cursor: pointer; max-width: 360px; overflow: hidden; text-overflow: ellipsis; }
+.badge.learn.on { border-color: var(--ok); color: var(--ok); animation: learnPulse 2s ease-in-out infinite; }
+@keyframes learnPulse { 50% { box-shadow: 0 0 0 4px rgba(58, 210, 159, .18); } }
+
+/* Großes Bestätigungs-Fenster (Fortbildung läuft / gestoppt) */
+.notice { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(0, 0, 0, .45); z-index: 60; animation: toastIn .2s ease-out; }
+.notice.hidden { display: none; }
+.notice-box { background: var(--bg2, #15161c); border: 2px solid var(--ok); border-radius: 16px; padding: 26px 30px; max-width: 420px; width: calc(100% - 32px);
+  text-align: center; display: flex; flex-direction: column; align-items: center; gap: 10px; box-shadow: 0 20px 60px rgba(0, 0, 0, .5); }
+.notice-box b { font-size: 20px; }
+.notice-box p { margin: 0; color: var(--muted); line-height: 1.45; }
+.notice-ic { width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; font-size: 26px; color: #fff; background: var(--ok); }
+.notice.stop .notice-box { border-color: var(--muted); } .notice.stop .notice-ic { background: #555a66; }
+.notice.err .notice-box { border-color: var(--bad); } .notice.err .notice-ic { background: var(--bad); }
+
+/* Lernen-Tab: Erklärung + einklappbare Einzel-Session + Sprechtraining */
+.explain { border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; margin-bottom: 14px; font-size: 13px; }
+.explain p { margin: 6px 0 0; color: var(--muted); line-height: 1.45; }
+details.single summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
+.practice { border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; margin: 8px 0; }
+.practice #spLine { font-size: 15px; font-style: italic; }
+
+/* 👍/👎 unter Chat-Antworten */
+.msg .fb { display: flex; gap: 6px; align-items: center; margin-top: 6px; opacity: .75; }
+.msg .fb button { background: none; border: 1px solid var(--line); border-radius: 8px; padding: 2px 8px; cursor: pointer; }
+.msg .fb input { flex: 1; min-width: 0; padding: 4px 8px; }
+.msg .fb:hover { opacity: 1; }

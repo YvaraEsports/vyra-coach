@@ -30,6 +30,17 @@ async function act(btn, promise, okText, errText) {
   else toast(okText, true, btn);
   return r;
 }
+// Großes Bestätigungs-Fenster in der Mitte (z. B. „Fortbildung läuft“) – schließt sich nach ein paar Sekunden selbst
+let noticeTimer = null;
+function notice(title, text = "", kind = "ok") {
+  const n = $("#notice");
+  $("#noticeTitle").textContent = title; $("#noticeText").textContent = text;
+  $("#noticeIc").textContent = { ok: "✓", stop: "■", err: "✕", learn: "🎓" }[kind] || "✓";
+  n.className = "notice " + kind;
+  clearTimeout(noticeTimer); noticeTimer = setTimeout(() => n.classList.add("hidden"), kind === "err" ? 7000 : 4500);
+}
+$("#noticeOk").onclick = () => $("#notice").classList.add("hidden");
+$("#notice").onclick = (e) => { if (e.target.id === "notice") $("#notice").classList.add("hidden"); };
 let state = {}, sessionId = null, audioEl = new Audio();
 
 // --- Mini-Markdown (offline, HTML wird escaped) ---------------------------
@@ -73,7 +84,8 @@ async function send(text) {
   const wait = addMsg("assistant", "denkt nach …", "thinking");
   const res = await api("/api/chat", { method: "POST", body: { session_id: sessionId, text, web: $("#webToggle").checked, speak: $("#speakToggle").checked } });
   wait.remove();
-  addMsg("assistant", res.reply || res.error || "Fehler");
+  const d = addMsg("assistant", res.reply || res.error || "Fehler");
+  if (res.reply) addFeedback(d, res.reply, res.lang);
   play(res.audio);
   loadSessions();
 }
@@ -100,7 +112,7 @@ async function startRec() {
       const r = await fetch("/api/voice", { method: "POST", body: fd }).then((r) => r.json());
       wait.remove();
       if (r.error) { addMsg("assistant", r.error); return; }
-      addMsg("user", "🎙️ " + r.text); addMsg("assistant", r.reply); play(r.audio); loadSessions();
+      addMsg("user", "🎙️ " + r.text); addFeedback(addMsg("assistant", r.reply), r.reply, r.lang); play(r.audio); loadSessions();
     };
     rec.start(); $("#micBtn").classList.add("rec");
   } catch (e) { addMsg("assistant", "Mikrofon nicht verfügbar: " + e.message); }
@@ -108,6 +120,30 @@ async function startRec() {
 function stopRec() { if (rec && rec.state === "recording") rec.stop(); $("#micBtn").classList.remove("rec"); }
 ["mousedown", "touchstart"].forEach((ev) => $("#micBtn").addEventListener(ev, (e) => { e.preventDefault(); startRec(); }));
 ["mouseup", "mouseleave", "touchend"].forEach((ev) => $("#micBtn").addEventListener(ev, stopRec));
+
+// 👍/👎 unter Antworten: daraus lernt Yvara AI, wie sie reden soll (Sprechtraining)
+function addFeedback(el, reply, lang) {
+  const f = document.createElement("div"); f.className = "fb";
+  f.innerHTML = `<button type="button" title="So reden ist gut">👍</button><button type="button" title="Klang komisch – sag mir, was anders soll">👎</button>`;
+  const [up, down] = f.querySelectorAll("button");
+  up.onclick = async () => {
+    const r = await api("/api/speech/feedback", { method: "POST", body: { good: true, reply, lang } });
+    f.innerHTML = failed(r) ? "" : "<small>👍 gemerkt – so redet sie weiter</small>";
+  };
+  down.onclick = () => {
+    f.innerHTML = `<input placeholder="Was soll anders klingen? z. B. kürzer, lockerer, sag lieber …"><button type="button">Lernen</button>`;
+    const inp = f.querySelector("input"); inp.focus();
+    const go = async () => {
+      if (!inp.value.trim()) return;
+      f.innerHTML = "<small>lernt …</small>";
+      const r = await api("/api/speech/feedback", { method: "POST", body: { good: false, feedback: inp.value, reply, lang } });
+      f.innerHTML = failed(r) ? `<small>✕ ${esc(r.error || "ging nicht")}</small>` : `<small>🗣️ Neue Sprech-Regel: ${esc(r.rule)}</small>`;
+    };
+    f.querySelector("button").onclick = go;
+    inp.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); go(); } };
+  };
+  el.appendChild(f);
+}
 
 // --- Chats ----------------------------------------------------------------
 async function loadSessions() {
@@ -181,7 +217,7 @@ async function loadMemories() {
   $("#memList").innerHTML = "";
   for (const m of mems) {
     const li = document.createElement("li");
-    const src = { "gespräch": "🗣️ aus Gespräch", manual: "✍️ von dir", chat: "💬 Chat", autolearn: "🎓 gelernt", match: "🎮 Match" }[m.source] || "";
+    const src = { sprechen: "🗣️ Sprech-Regel", wortschatz: "📖 Wortschatz", "gespräch": "🗣️ aus Gespräch", manual: "✍️ von dir", chat: "💬 Chat", autolearn: "🎓 gelernt", match: "🎮 Match" }[m.source] || "";
     li.innerHTML = `<span>${esc(m.text)}${src ? ` <small class="hint">${src}</small>` : ""}</span><b class="x">✕</b>`;
     li.querySelector(".x").onclick = async () => { await api(`/api/memories/${m.id}`, { method: "DELETE" }); loadMemories(); };
     $("#memList").appendChild(li);
@@ -344,18 +380,84 @@ async function loadLibrary() {
 $("#stStart").onclick = async () => {
   const r = await api("/api/study", { method: "POST", body: { source: $("#stSource").value.trim() || "screen", title: $("#stTitle").value,
     mode: $("#stMode").value, own_team: $("#stOwn").checked } });
-  if (failed(r) || r.error) toast("Lern-Session nicht gestartet: " + (r.error || ""), false, $("#stStart")); else toast("Lern-Session gestartet", true, $("#stStart"));
-  loadLibrary();
+  if (failed(r) || r.error) { toast("Lern-Session nicht gestartet: " + (r.error || ""), false, $("#stStart")); notice("Lern-Session nicht gestartet", r.error || "", "err"); }
+  else { toast("Lern-Session gestartet", true, $("#stStart")); notice("Lern-Session läuft", `Yvara AI schaut jetzt ${$("#stTitle").value || $("#stSource").value || "deinen Bildschirm"} und lernt daraus. Oben siehst du „Lernt gerade“.`, "learn"); }
+  loadLibrary(); refresh();
 };
 $("#alStart").onclick = async () => {
   const r = await act($("#alStart"), api("/api/autolearn", { method: "POST", body: { topics: $("#alTopics").value, links: $("#alLinks").value.split(/\s+/).filter(Boolean) } }),
     "Fortbildung gestartet", "Fortbildung nicht gestartet");
-  if (!failed(r)) $("#alLinks").value = ""; loadLibrary();
+  if (!failed(r)) { $("#alLinks").value = ""; notice("Fortbildung läuft", "Yvara AI sucht sich jetzt Videos, schaut sie und lernt – im Hintergrund, bis du auf Stopp drückst. Oben siehst du „Lernt gerade“.", "learn"); }
+  else notice("Fortbildung nicht gestartet", r.error || "", "err");
+  loadLibrary(); refresh();
 };
-$("#alStop").onclick = async () => { await act($("#alStop"), api("/api/autolearn/stop", { method: "POST", body: {} }), "Fortbildung wird gestoppt", "Stoppen fehlgeschlagen"); loadLibrary(); };
+$("#alStop").onclick = async () => {
+  const r = await act($("#alStop"), api("/api/autolearn/stop", { method: "POST", body: {} }), "Fortbildung wird gestoppt", "Stoppen fehlgeschlagen");
+  if (failed(r)) notice("Stoppen fehlgeschlagen", r.error || "", "err");
+  else notice("Fortbildung gestoppt", "Yvara AI lernt jetzt nicht mehr. Das bisher Gelernte bleibt gespeichert.", "stop");
+  loadLibrary(); refresh();
+};
 $("#alGameSave").onclick = () => act($("#alGameSave"), api("/api/settings", { method: "POST", body: { "autolearn.game": $("#alGame").value || "Modern Warfare 4" } }), "Spiel übernommen", "Speichern fehlgeschlagen");
 $("#alAuto").onchange = () => api("/api/settings", { method: "POST", body: { "autolearn.autostart": $("#alAuto").checked } });
-$("#stStop").onclick = async () => { await api("/api/study/stop", { method: "POST", body: {} }); loadLibrary(); };
+$("#stStop").onclick = async () => {
+  const r = await act($("#stStop"), api("/api/study/stop", { method: "POST", body: {} }), "Lern-Session gestoppt", "Stoppen fehlgeschlagen");
+  if (failed(r)) notice("Stoppen fehlgeschlagen", r.error || "", "err");
+  else notice("Lern-Session gestoppt", "Die einzelne Lern-Session ist beendet. Was sie bis jetzt gelernt hat, bleibt gespeichert.", "stop");
+  loadLibrary(); refresh();
+};
+
+// --- Sprechtraining --------------------------------------------------------
+let spCur = null;
+async function loadSpeech() {
+  const d = await api("/api/speech");
+  if (failed(d)) return;
+  const list = (el, rows, empty) => {
+    $(el).innerHTML = rows.length ? "" : `<li><span class="hint">${empty}</span></li>`;
+    for (const m of rows) {
+      const li = document.createElement("li");
+      li.innerHTML = `<span>${esc(m.text)}</span><b class="x" title="Vergessen">✕</b>`;
+      li.querySelector(".x").onclick = async () => { await api(`/api/memories/${m.id}`, { method: "DELETE" }); loadSpeech(); };
+      $(el).appendChild(li);
+    }
+  };
+  list("#spRules", d.rules || [], "Noch keine – gib im Chat 👎 mit einem Tipp oder sag „sag lieber …“.");
+  list("#spWords", d.vocab || [], "Noch keine – klick „Neue Ausdrücke lernen“.");
+  const v = d.voice || {};
+  $("#spVoice").textContent = v.engine === "xtts" ? `Stimme jetzt: Tempo ${v.xtts_speed}, Ausdruck ${v.xtts_temperature} (XTTS)`
+    : `Stimme jetzt: Tempo ${v.piper_speed} (${v.engine || "?"})`;
+}
+$("#spPractice").onclick = async () => {
+  const b = $("#spPractice"); b.disabled = true; b.textContent = "🎤 übt …";
+  const r = await api("/api/speech/practice", { method: "POST", body: { lang: $("#spLang").value } });
+  b.disabled = false; b.textContent = "🎤 Übungssatz sprechen";
+  if (failed(r)) { notice("Übung ging nicht", r.error || "", "err"); return; }
+  spCur = r; $("#spBox").classList.remove("hidden"); $("#spLine").textContent = "„" + r.line + "“"; $("#spNote").value = "";
+  audioEl.src = r.a.audio; audioEl.play().catch(() => {});
+};
+$("#spPlayA").onclick = () => { if (spCur) { audioEl.src = spCur.a.audio; audioEl.play().catch(() => {}); } };
+$("#spPlayB").onclick = () => { if (spCur) { audioEl.src = spCur.b.audio; audioEl.play().catch(() => {}); } };
+async function spPick(pick) {
+  if (!spCur) return;
+  const r = await api("/api/speech/choose", { method: "POST", body: { pick, params: pick === "b" ? spCur.b.params : null,
+    note: $("#spNote").value, line: spCur.line, lang: spCur.lang } });
+  if (failed(r)) { toast(r.error || "Ging nicht", false); return; }
+  const parts = [];
+  if (Object.keys(r.saved || {}).length) parts.push("Stimme angepasst: " + Object.entries(r.saved).map(([k, v]) => `${k.includes("temperature") ? "Ausdruck" : "Tempo"} ${v}`).join(", "));
+  if (r.rule) parts.push("Neue Sprech-Regel: " + r.rule);
+  notice("Gelernt", parts.join(" · ") || (pick === "a" ? "Okay, sie bleibt bei der jetzigen Sprechweise." : "Danke fürs Zuhören."), "ok");
+  $("#spBox").classList.add("hidden"); spCur = null; loadSpeech();
+}
+$("#spPickA").onclick = () => spPick("a");
+$("#spPickB").onclick = () => spPick("b");
+$("#spPickNone").onclick = () => spPick("none");
+$("#spVocab").onclick = async () => {
+  const b = $("#spVocab"); b.disabled = true; b.textContent = "📖 lernt …";
+  const r = await api("/api/speech/vocab", { method: "POST", body: { topic: $("#spTopic").value, lang: $("#spLang").value } });
+  b.disabled = false; b.textContent = "📖 Neue Ausdrücke lernen";
+  if (failed(r)) { notice("Wortschatz nicht erweitert", r.error || "", "err"); return; }
+  notice("Wortschatz erweitert", `${r.phrases.length} neue Ausdrücke gelernt, z. B. ${r.phrases.slice(0, 2).join(" / ")}`, "ok");
+  loadSpeech();
+};
 setInterval(() => { if (!$("#tab-study").classList.contains("hidden")) loadLibrary(); }, 4000);
 
 // --- Einstellungen -------------------------------------------------------
@@ -521,7 +623,7 @@ document.querySelectorAll(".tabs button").forEach((b) => b.onclick = () => {
   document.querySelectorAll(".tabs button").forEach((x) => x.classList.toggle("active", x === b));
   document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("hidden", t.id !== "tab-" + b.dataset.tab));
   if (b.dataset.tab === "memory") loadMemories();
-  if (b.dataset.tab === "study") loadLibrary();
+  if (b.dataset.tab === "study") { loadLibrary(); loadSpeech(); }
   if (b.dataset.tab === "tactic") loadTactic();
   if (b.dataset.tab === "settings") checkUpdate();
   if (b.dataset.tab === "team") loadCallouts();
@@ -546,6 +648,11 @@ async function refresh(full = false) {
   const m = state.match;
   $("#matchBadge").textContent = m.active ? `LIVE · ${m.summary}` : "Kein Match";
   $("#matchBadge").classList.toggle("live", m.active);
+  const lr = state.learning || {};
+  const lk = { fortbildung: "🎓 Fortbildung", session: "📚 Lern-Session", sprechen: "🗣️ Sprechtraining" }[lr.kind] || "🎓";
+  $("#learnBadge").textContent = lr.on ? `${lk} läuft${lr.text ? " · " + lr.text : ""}` : "💤 Lernt gerade nicht";
+  $("#learnBadge").classList.toggle("on", !!lr.on);
+  $("#learnBadge").title = lr.on ? "Yvara AI lernt gerade – klicken für Details" : `Yvara AI lernt gerade nicht${lr.text ? " (zuletzt: " + lr.text + ")" : ""} – klicken zum Starten`;
   const br = state.brain || { ok: true };
   $("#brainBadge").classList.toggle("hidden", !!br.ok);
   $("#brainBadge").textContent = br.ok ? "" : `🧠 Kein Gehirn: ${br.message}`;
@@ -1161,3 +1268,5 @@ setInterval(() => { if (!$("#tab-sync").classList.contains("hidden")) loadSync(f
   addEventListener("pageshow", (e) => { if (e.persisted) send("open"); });
   addEventListener("pagehide", () => send("closed"));
 })();
+
+$("#learnBadge").onclick = () => document.querySelector('.tabs button[data-tab="study"]').click();
