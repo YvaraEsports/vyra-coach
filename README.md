@@ -111,6 +111,16 @@ Hinweis: Ein Claude.ai-Abo (Pro/Max) kann für eigene Programme wie Yvara AI **n
 3. In Yvara AI: *Einstellungen → KI-Modell → Ollama*, Modellname eintragen, speichern. Wechsel geht ohne Neustart.
    (Oder in `config.yaml`: `llm.provider: ollama` und `llm.local_model: gemma3:12b`.)
 
+**Ollama läuft nur mit Yvara AI:** Läuft Ollama beim Start nicht, startet Yvara AI es selbst (unsichtbar) und
+beendet es beim Schließen wieder, samt Modellen im Grafikspeicher. Ein Ollama, das du selbst gestartet hast,
+lässt Yvara AI in Ruhe. Damit beim Zocken ohne Coach keine KI im Hintergrund läuft, den Ollama-Autostart abschalten:
+- **Windows:** Task-Manager → *Autostart-Apps* → „Ollama“ → *Deaktivieren*. Läuft Ollama gerade, unten rechts
+  im Infobereich (Pfeil ^) das Lama-Symbol → Rechtsklick → *Quit Ollama*.
+- **Mac:** Systemeinstellungen → Allgemein → *Anmeldeobjekte* → „Ollama“ entfernen; in der Menüleiste
+  Lama-Symbol → *Quit Ollama*. Mit Homebrew installiert: einmal `brew services stop ollama` im Terminal.
+
+Abschalten lässt sich das Verhalten in `config.yaml` mit `llm.ollama_autostart: false` bzw. `llm.ollama_stop_on_exit: false`.
+
 LM Studio geht genauso (*Provider: LM Studio / OpenAI-kompatibel*, Server in LM Studio starten). Online-Recherche läuft lokal
 über eine kostenlose DuckDuckGo-Suche. Tipp: Für den Fortbildungsmodus über Nacht lohnt sich lokal besonders, weil es nichts kostet.
 

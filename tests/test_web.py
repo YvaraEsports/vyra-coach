@@ -243,3 +243,47 @@ def test_parakeet_language_guess():
     assert guess_language("How are you doing today bro?") == "en"
     assert guess_language("Hardpoint P2 rotate") in ("de", "en")
     assert guess_language("Schön") == "de"
+
+
+def test_window_close_quits_but_reload_does_not(tmp_path, monkeypatch):
+    coach = _coach(tmp_path, monkeypatch)
+    ui = WebUI(coach.cfg, coach, FakeTTS())
+    ui.close_grace_s = 0.2
+    quits = []
+    ui.begin_shutdown = lambda: quits.append(1)
+
+    async def go():
+        async with TestClient(TestServer(ui.app)) as c:
+            post = lambda wid, st: c.post("/api/window", data=f'{{"id": "{wid}", "state": "{st}"}}')  # noqa: E731
+            await post("a", "open")
+            await post("a", "closed")          # Neuladen: alte Seite weg …
+            await post("b", "open")            # … neue sofort wieder da
+            await asyncio.sleep(0.4)
+            assert quits == []
+            await post("c", "open")            # zweites Fenster
+            await post("b", "closed")
+            await asyncio.sleep(0.4)
+            assert quits == []                 # eins ist noch offen
+            await post("c", "closed")
+            await asyncio.sleep(0.4)
+            assert quits == [1]                # letztes Fenster zu -> beenden
+
+    asyncio.run(go())
+
+
+def test_window_close_respects_setting(tmp_path, monkeypatch):
+    coach = _coach(tmp_path, monkeypatch)
+    coach.cfg.set_path("desktop.quit_on_close", False)
+    ui = WebUI(coach.cfg, coach, FakeTTS())
+    ui.close_grace_s = 0.1
+    quits = []
+    ui.begin_shutdown = lambda: quits.append(1)
+
+    async def go():
+        async with TestClient(TestServer(ui.app)) as c:
+            await c.post("/api/window", data='{"id": "a", "state": "open"}')
+            await c.post("/api/window", data='{"id": "a", "state": "closed"}')
+            await asyncio.sleep(0.3)
+            assert quits == []
+
+    asyncio.run(go())

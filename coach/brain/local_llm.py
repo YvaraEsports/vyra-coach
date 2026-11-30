@@ -147,16 +147,34 @@ class LocalLLM:
             self._warned_vision = True
         return [b for b in content if b.get("type") != "image"] or "(no content)"
 
+    async def ensure_server(self) -> bool:
+        """Ollama: läuft es nicht, startet Yvara AI es selbst (und beendet es beim Schließen wieder)."""
+        if self.provider != "ollama":
+            return True
+        from . import ollama_service
+
+        return await ollama_service.ensure_running(self.base_url)
+
+    async def _models(self) -> dict:
+        async with aiohttp.ClientSession() as s:
+            async with s.get(f"{self.base_url}/models", headers={"Authorization": f"Bearer {self.api_key}"},
+                             timeout=aiohttp.ClientTimeout(total=5)) as r:
+                return await r.json(content_type=None)
+
     async def check(self) -> tuple[bool, str]:
         """Läuft Ollama/LM Studio und ist das Modell geladen?"""
         name = "Ollama" if self.provider == "ollama" else "LM Studio / lokaler Server"
         try:
-            async with aiohttp.ClientSession() as s:
-                async with s.get(f"{self.base_url}/models", headers={"Authorization": f"Bearer {self.api_key}"},
-                                 timeout=aiohttp.ClientTimeout(total=5)) as r:
-                    data = await r.json(content_type=None)
+            data = await self._models()
         except Exception:
-            return False, f"{name} läuft nicht ({self.base_url}). Bitte {name} starten."
+            data = None
+            if self.provider == "ollama" and await self.ensure_server():
+                try:
+                    data = await self._models()
+                except Exception:
+                    data = None
+            if data is None:
+                return False, f"{name} läuft nicht ({self.base_url}). Bitte {name} starten."
         ids = [m.get("id", "") for m in (data or {}).get("data", [])]
         base = lambda x: x.split(":")[0] if x.endswith(":latest") else x  # noqa: E731
         if ids and base(self.model) not in {base(i) for i in ids}:
@@ -282,6 +300,7 @@ class LocalLLM:
         if self.provider != "ollama":
             return True
         model = model or self.model
+        await self.ensure_server()
         try:
             async with aiohttp.ClientSession() as s:
                 async with s.get(f"{self._root}/api/tags", timeout=aiohttp.ClientTimeout(total=5)) as r:
