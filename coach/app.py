@@ -25,6 +25,9 @@ async def run(cfg, use_discord: bool = True, use_vision: bool = True, use_audio:
 
         await run_sender(cfg)
         return
+    from .brain import ollama_service
+
+    ollama_service.configure(cfg)  # Ollama bei Bedarf selbst starten – und beim Beenden wieder stoppen
     receiver = None
     if role == "receive":
         from . import sync
@@ -227,6 +230,7 @@ async def run(cfg, use_discord: bool = True, use_vision: bool = True, use_audio:
             audio_in.stop()
         for t in tasks:
             t.cancel()
+        ollama_service.stop()  # nur falls Yvara AI Ollama selbst gestartet hat
 
 
 async def start_discord(bot, token: str, cfg, coach) -> bool:

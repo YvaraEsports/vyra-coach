@@ -143,6 +143,12 @@ def restart_now() -> None:
             sys.stdout.flush()
     except Exception:
         pass
+    try:
+        from .brain import ollama_service
+
+        ollama_service.stop()  # os._exit überspringt atexit – Ollama sonst verwaist im Hintergrund
+    except Exception:
+        pass
     if relaunch_desktop():
         os._exit(0)
     os._exit(RESTART_CODE)

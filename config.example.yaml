@@ -63,6 +63,8 @@ llm:
   api_key: ""                # nur für Online-Anbieter mit OpenAI-Schnittstelle nötig
   num_ctx: 8192              # Kontextfenster bei Ollama (mehr = mehr Gedächtnis pro Frage, aber langsamer)
   local_timeout_s: 300
+  ollama_autostart: true     # läuft Ollama nicht, startet Yvara AI es selbst (Ollama-Autostart kann dann aus)
+  ollama_stop_on_exit: true  # beim Schließen von Yvara AI wieder beenden – nur wenn Yvara AI es gestartet hat
   model: claude-opus-5-5
   effort_live: low        # schnelle Live-Calls
   effort_deep: high       # Reviews, Pläne, Lernen

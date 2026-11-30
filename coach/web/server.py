@@ -134,6 +134,16 @@ def _wav_silent(path: Path) -> bool:
         return False
 
 
+
+def _stop_ollama_and_exit() -> None:
+    """Yvara AI beenden – vorher selbst gestartetes Ollama stoppen (sonst liefe es im Hintergrund weiter)."""
+    try:
+        from ..brain import ollama_service
+
+        ollama_service.stop()
+    finally:
+        os._exit(0)
+
 class WebUI:
     def __init__(self, cfg, coach, tts) -> None:
         self.cfg = cfg
@@ -288,10 +298,10 @@ class WebUI:
                     await asyncio.wait_for(bot.close(), 3)
                 except Exception:
                     pass
-            os._exit(0)
+            await asyncio.to_thread(_stop_ollama_and_exit)
 
         asyncio.get_running_loop().call_later(0.3, lambda: asyncio.ensure_future(shutdown()))
-        asyncio.get_running_loop().call_later(8, os._exit, 0)  # spätestens nach 8 s ist alles zu
+        asyncio.get_running_loop().call_later(8, _stop_ollama_and_exit)  # spätestens nach 8 s ist alles zu
         return web.json_response({"ok": True})
 
     async def logs(self, req):

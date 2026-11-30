@@ -28,7 +28,8 @@ fi
 if ! command -v ollama >/dev/null; then
   echo "Ollama fehlt – installiere es (lokale KI) …"; brew install ollama
 fi
-(brew services start ollama >/dev/null 2>&1 || true)
+# Kein Ollama-Autostart: Yvara AI startet Ollama selbst und beendet es beim Schließen wieder
+(brew services stop ollama >/dev/null 2>&1 || true)
 [ -f .env ] || cp .env.example .env
 # macOS: Loopback braucht BlackHole -> Loopback-Quelle standardmäßig nur mit Namen
 echo
