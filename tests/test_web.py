@@ -287,3 +287,80 @@ def test_window_close_respects_setting(tmp_path, monkeypatch):
             assert quits == []
 
     asyncio.run(go())
+
+
+def test_learning_badge_and_speech_training(tmp_path, monkeypatch):
+    """Anzeige „lernt gerade“, Sprechtraining (A/B-Stimme, Wortschatz, 👍/👎) und Sprech-Regeln im Prompt."""
+    coach = _coach(tmp_path, monkeypatch)
+    saved = {}
+    monkeypatch.setattr("coach.web.server.save_user_value", lambda cfg, k, v: (cfg.set_path(k, v), saved.__setitem__(k, v)))
+    orig_ask = coach.llm.ask
+
+    async def ask(system, content, **kw):
+        if "speaking coach" in system:
+            return {"phrases": [{"phrase": "Läuft bei dir", "use": "wenn etwas gut klappt"}]}
+        if "SPEAKING PRACTICE" in system:
+            return {"line": "Na Jungs, heute wird entspannt gezockt."}
+        if "speaking rule" in system:
+            return {"rule": "Antworte kürzer, höchstens zwei Sätze."}
+        return await orig_ask(system, content, **kw)
+    coach.llm.ask = ask
+
+    class TTS(FakeTTS):
+        engine = "piper"
+
+        def speed(self, opts=None):
+            return float((opts or {}).get("piper_speed") or 1.0)
+
+        async def synth(self, text, lang, opts=None):
+            return await super().synth(text, lang)
+
+    ui = WebUI(coach.cfg, coach, TTS())
+
+    async def go():
+        async with TestClient(TestServer(ui.app)) as c:
+            st = await (await c.get("/api/state")).json()
+            assert st["learning"]["on"] is False
+            coach.autolearn = type("AL", (), {"status": {"running": True, "message": "schaut: CDL VOD"}})()
+            st = await (await c.get("/api/state")).json()
+            assert st["learning"] == {"on": True, "kind": "fortbildung", "text": "schaut: CDL VOD"}
+
+            v = await (await c.post("/api/speech/vocab", json={"lang": "de"})).json()
+            assert v["ok"] and "Läuft bei dir" in v["phrases"][0]
+            p = await (await c.post("/api/speech/practice", json={"lang": "de"})).json()
+            assert p["line"].startswith("Na Jungs") and p["a"]["params"]["piper_speed"] == 1.0
+            assert p["b"]["params"]["piper_speed"] != 1.0
+            ch = await (await c.post("/api/speech/choose", json={"pick": "b", "params": p["b"]["params"],
+                                                                "note": "zu lang", "line": p["line"]})).json()
+            assert saved["tts.piper_speed"] == p["b"]["params"]["piper_speed"] and ch["rule"].startswith("Antworte kürzer")
+            assert (await (await c.post("/api/speech/feedback", json={"good": True, "reply": "Easy, läuft bei uns."})).json())["ok"]
+            sp = await (await c.get("/api/speech")).json()
+            assert len(sp["rules"]) == 2 and len(sp["vocab"]) == 1
+            # Sprech-Regeln und Wortschatz landen im Prompt, aber nicht doppelt im normalen Gedächtnis
+            sys = coach._sys("Hi {name}.")
+            assert "HOW YOU SHOULD SPEAK" in sys and "Antworte kürzer" in sys and "Läuft bei dir" in sys
+            assert not any("Antworte kürzer" in m for m in coach.db.relevant_memories("kürzer antworte"))
+
+    asyncio.run(go())
+
+
+def test_conversation_mode_is_general_assistant(tmp_path, monkeypatch):
+    coach = _coach(tmp_path, monkeypatch)
+    assert coach.mode == "talk"
+    sid = coach.db.new_session()
+    asyncio.run(coach.chat(sid, "Kannst du mir ein Rezept für Pfannkuchen geben?"))
+    assert "CONVERSATION MODE" in coach.llm.calls[-1][1]
+    asyncio.run(coach.chat(sid, "Wie spielen wir Hardpoint auf der Map?"))
+    assert "CONVERSATION MODE" not in coach.llm.calls[-1][1]
+    coach.set_mode("live", announce=False)
+    asyncio.run(coach.chat(sid, "Erzähl mir einen Witz"))
+    assert "CONVERSATION MODE" not in coach.llm.calls[-1][1]
+
+
+def test_speech_feedback_detected_in_talk(tmp_path, monkeypatch):
+    from coach.brain.coach import SPEECH_FB_RE, _norm
+
+    for t in ("Sag lieber Digga statt Kumpel", "du redest zu lang", "das klingt wie ein Roboter", "don't say mate", "too formal"):
+        assert SPEECH_FB_RE.search(_norm(t)), t
+    for t in ("Wie spät ist es?", "Wir spielen heute Hardpoint"):
+        assert not SPEECH_FB_RE.search(_norm(t)), t

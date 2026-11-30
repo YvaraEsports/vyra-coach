@@ -98,6 +98,14 @@ EXPLAIN_RE = re.compile(r"(erklär|erklaer|check (das|ich|des) nicht|versteh (da
                         r"what is a |why should)")
 CAPS_RE = re.compile(r"(was kannst du|was machst du (alles|eigentlich)|was sind deine (funktionen|fähigkeiten)|"
                      r"wofür bist du|what can you do|what do you do|your (features|abilities)|wer bist du|who are you)")
+# Rückmeldung zur Art zu sprechen („sag lieber …“, „zu lang“, „klingt komisch“) -> daraus lernt Yvara AI dauerhaft
+SPEECH_FB_RE = re.compile(r"(sag (lieber|nicht|mal lieber|statt|einfach)|sprich (lieber|mal|nicht|langsamer|schneller|mehr|weniger|"
+                          r"normal|lockerer|deutsch|englisch)|red (lieber|nicht so|mal|normal)|rede (lieber|nicht so|normal)|"
+                          r"klingt (komisch|seltsam|falsch|wie ein roboter|roboterhaft|steif|gestelzt)|zu (förmlich|foermlich|steif|lang|"
+                          r"kompliziert|gestelzt)|antworte (kürzer|kuerzer|länger|laenger)|fass dich kürzer|man sagt|das heißt nicht|"
+                          r"das heisst nicht|aussprache|spricht man|ausgesprochen|"
+                          r"don ?'?t say|say it like|say .{1,30} instead|talk (more|less|like)|speak (more|less|slower|faster|like)|"
+                          r"too (formal|long|stiff|robotic)|sounds? (weird|robotic|off|wrong)|pronounce)")
 
 
 def looks_like_question(text: str) -> bool:
@@ -271,6 +279,14 @@ class Coach:
         text = template.format(name=self.name, personality=personality, team=self.team.name, **kw) + extra
         if self.roast_level:
             text += BANTER.format(level=ROAST[self.roast_level])
+        if rules := self.speech_rules():
+            from .prompts import SPEAKING
+
+            text += SPEAKING.format(rules="\n".join(f"- {r}" for r in rules))
+        if words := self.vocabulary(20):
+            from .prompts import VOCAB_USE
+
+            text += VOCAB_USE.format(words="\n".join(f"- {w}" for w in words))
         # Stil GANZ ans Ende: kleine lokale Modelle befolgen die letzte Anweisung am stärksten
         return text + VIBES.get(self.vibe, "")
 
@@ -1637,7 +1653,12 @@ class Coach:
         extra = ("\n\n" + P.CAPABILITIES.format(name=self.name)) if HELP_RE.search(nq) or CAPS_RE.search(nq) else ""
         if EXPLAIN_RE.search(nq):
             extra += P.EXPLAIN.replace("Spoken style, no lists.", "Here in text chat short headings or a few bullets are fine.")
-        system = self._sys(P.CHAT, extra=extra, context=context)
+        if self.mode == "talk" and not self.game_focus() and not self._game_question(nq):
+            # Konversations-Modus: persönlicher Assistent statt Coach (Spiel-Fragen gehen weiter an den Coach)
+            mems = db.relevant_memories(text, 25)
+            system = self._sys(P.ASSISTANT, extra=extra, context="\n".join(f"- {m}" for m in mems) or "-")
+        else:
+            system = self._sys(P.CHAT, extra=extra, context=context)
         msgs = [{"role": m["role"], "content": m["text"]} for m in history if m["role"] in ("user", "assistant") and m["text"]]
         # Rollen müssen abwechseln
         merged: list[dict] = []
@@ -1673,6 +1694,115 @@ class Coach:
         self.remember_talk(text, reply, lang)
         return reply
 
+    GAME_WORDS_RE = re.compile(r"\b(cod|call of duty|warzone|cdl|hardpoint|hp|snd|search|control|hijack|map|maps|strat\w*|"
+                               r"taktik\w*|scrim\w*|rotat\w*|spawn\w*|hill|match\w*|runde\w*|round|team\w*|spieler\w*|"
+                               r"player\w*|gegner\w*|opponent|aim\w*|loadout|waffe\w*|weapon|meta|ranked|k/?d|callout\w*)\b")
+
+    def _game_question(self, nq: str) -> bool:
+        """Konversations-Modus: geht es doch ums Spiel, das Team oder die App? Dann antwortet der Coach."""
+        if HELP_RE.search(nq) or CAPS_RE.search(nq) or TACTIC_Q_RE.search(nq) or self.GAME_WORDS_RE.search(nq):
+            return True
+        names = [p.get("ingame", "") for p in self.roster()] + [self.team.name]
+        return any(n and len(n) > 2 and _norm(n) in nq for n in names)
+
+    # ------------------------------------------------------- sprechen lernen
+    SPEECH_SRC = "sprechen"
+
+    def speech_rules(self, limit: int = 15) -> list[str]:
+        """Gelernte Sprech-Regeln (aus Rückmeldungen im Gespräch / 👍👎 im Chat), neueste zuerst."""
+        db = getattr(self, "db", None)
+        if db is None or not self.cfg.get_path("speech.learn", True):
+            return []
+        try:
+            rows = db._rows("SELECT text FROM memories WHERE source=? ORDER BY id DESC LIMIT ?", (self.SPEECH_SRC, limit))
+        except Exception:
+            return []
+        return [r["text"] for r in rows]
+
+    async def learn_speech(self, feedback: str, reply: str = "", lang: str | None = None) -> str:
+        """Rückmeldung zur Sprechweise -> eine dauerhafte Sprech-Regel (leer, wenn es keine Rückmeldung war)."""
+        lang = lang or self.lang
+        try:
+            res = await self.llm.ask(P.SPEECH_RULE.format(name=self.name),
+                                     f"YOUR LAST REPLY: {reply or '-'}\n\nUSER FEEDBACK: {feedback}\n\nWRITE IN: {lang}",
+                                     schema=P.SPEECH_RULE_SCHEMA, max_tokens=150)
+        except Exception as e:
+            log.debug("Sprech-Regel: %s", e)
+            return ""
+        rule = str((res or {}).get("rule", "") if isinstance(res, dict) else "").strip()
+        if not 6 <= len(rule) <= 220:
+            return ""
+        self.db.add_memory(rule, self.SPEECH_SRC)
+        log.info("Sprechen gelernt: %s", rule)
+        return rule
+
+    def like_reply(self, reply: str) -> str:
+        """👍 im Chat: so eine Antwort kam gut an -> als Beispiel für den Sprechstil merken."""
+        reply = " ".join(str(reply or "").split())[:160]
+        if len(reply) < 8:
+            return ""
+        rule = f"So zu reden kam gut an (ähnlich weitermachen): \"{reply}\""
+        self.db.add_memory(rule, self.SPEECH_SRC)
+        return rule
+
+    VOCAB_SRC = "wortschatz"
+
+    def vocabulary(self, limit: int = 20) -> list[str]:
+        db = getattr(self, "db", None)
+        if db is None or not self.cfg.get_path("speech.learn", True):
+            return []
+        try:
+            rows = db._rows("SELECT text FROM memories WHERE source=? ORDER BY id DESC LIMIT ?", (self.VOCAB_SRC, limit))
+        except Exception:
+            return []
+        return [r["text"] for r in rows]
+
+    async def learn_vocabulary(self, topic: str = "", lang: str = "de", n: int = 8) -> list[str]:
+        """Sprechtraining: neue natürliche Ausdrücke/Redewendungen lernen (Wortschatz erweitern)."""
+        known = "\n".join(f"- {w}" for w in self.vocabulary(60))
+        try:
+            res = await self.llm.ask(P.VOCAB_LEARN.format(name=self.name, n=n),
+                                     f"TOPIC: {topic or 'everyday talk, gaming banter, coaching calls'}\nLANGUAGE: {lang}\n"
+                                     f"ALREADY KNOWN:\n{known or '-'}", schema=P.VOCAB_SCHEMA, max_tokens=700)
+        except Exception as e:
+            log.warning("Wortschatz lernen fehlgeschlagen: %s", e)
+            return []
+        out = []
+        for it in (res or {}).get("phrases", []) if isinstance(res, dict) else []:
+            if isinstance(it, dict):
+                phrase, use = str(it.get("phrase", "")).strip(), str(it.get("use", "")).strip()
+                line = f"„{phrase}“ – {use}" if use else f"„{phrase}“"
+            else:
+                line = str(it).strip()
+            if 3 <= len(line) <= 200:
+                self.db.add_memory(line, self.VOCAB_SRC)
+                out.append(line)
+        log.info("Sprechtraining: %d neue Ausdrücke gelernt", len(out))
+        return out
+
+    async def practice_line(self, lang: str = "de") -> str:
+        """Sprechtraining: ein natürlicher Übungssatz im eigenen Stil (nutzt Regeln + Wortschatz)."""
+        import random
+
+        situ = random.choice(["greeting the team before scrims", "a calm live call in Hardpoint", "hyping a teammate after a clutch",
+                              "small talk about the weekend", "explaining a rotation simply", "cheering someone up after a loss",
+                              "a funny comeback to light trash talk", "telling a short story"])
+        try:
+            res = await self.llm.ask(self._sys(P.SMALLTALK) + P.PRACTICE_LINE,
+                                     f"SITUATION: {situ}\nLANGUAGE: {lang}", schema=P.PRACTICE_SCHEMA, max_tokens=200)
+        except Exception as e:
+            log.debug("Übungssatz: %s", e)
+            res = None
+        line = str((res or {}).get("line", "") if isinstance(res, dict) else "").strip()
+        if not line:
+            line = ("Na Leute, alles fit? Heute machen wir das ganz entspannt, aber mit Fokus." if lang == "de"
+                    else "Alright guys, everyone good? Let's keep it chill today, but stay locked in.")
+        return line[:300]
+
+    def _maybe_learn_speech(self, said: str, reply: str, lang: str) -> None:
+        if said and self.cfg.get_path("speech.learn", True) and SPEECH_FB_RE.search(_norm(said)):
+            self._spawn(self.learn_speech(said, reply, lang))
+
     # ------------------------------------------------------- aus Gesprächen lernen
     TEACH_RE = re.compile(r"\b(merk dir|merke dir|vergiss nicht|du musst wissen|ab jetzt|in zukunft|wir spielen|unsere? "
                           r"(strat|taktik|setup|rolle)|mein main|ich spiele|ich bin|er ist|sie ist|remember|from now on|"
@@ -1681,6 +1811,8 @@ class Coach:
 
     def remember_talk(self, said: str, reply: str, lang: str) -> None:
         """Was im Gespräch gesagt oder beigebracht wurde, dauerhaft merken – ohne dass man „merk dir“ sagen muss."""
+        self._maybe_learn_speech(said, self.__dict__.get("_last_reply", ""), lang)
+        self._last_reply = reply or ""
         if not self.cfg.get_path("memory.learn_from_talk", True) or not said or len(said.split()) < 3:
             return
         buf = self.__dict__.setdefault("_talk_buf", [])

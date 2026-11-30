@@ -232,6 +232,11 @@ class WebUI:
         r.add_get("/api/library", self.library)
         r.add_delete("/api/library/{lid}", self.delete_lesson)
         r.add_post("/api/library/consolidate", self.consolidate)
+        r.add_get("/api/speech", self.speech_state)
+        r.add_post("/api/speech/feedback", self.speech_feedback)
+        r.add_post("/api/speech/vocab", self.speech_vocab)
+        r.add_post("/api/speech/practice", self.speech_practice)
+        r.add_post("/api/speech/choose", self.speech_choose)
 
     async def start(self, port: int) -> None:
         runner = web.AppRunner(self.app)
@@ -390,7 +395,22 @@ class WebUI:
             "settings": {k: self.cfg.get_path(k) for k in SETTINGS},
             "feed": [{"ts": ts, "text": tx} for ts, tx in c.voice.spoken_log[-30:]],
             "stats": c.stats_text(),
+            "learning": self._learning_status(),
         })
+
+    def _learning_status(self) -> dict:
+        """Für die Anzeige oben: lernt Yvara AI gerade (Fortbildung / einzelne Session / Sprechtraining) oder nicht?"""
+        c = self.coach
+        al = c.autolearn.status if getattr(c, "autolearn", None) else {}
+        st = c.studier.status if getattr(c, "studier", None) else {}
+        if st.get("running"):
+            return {"on": True, "kind": "fortbildung" if al.get("running") else "session",
+                    "text": f"schaut: {st.get('title') or '…'} ({int((st.get('progress') or 0) * 100)} %)"}
+        if al.get("running"):
+            return {"on": True, "kind": "fortbildung", "text": al.get("message") or "läuft"}
+        if self._speech_busy:
+            return {"on": True, "kind": "sprechen", "text": "Sprechtraining"}
+        return {"on": False, "kind": "", "text": al.get("message") or st.get("message") or ""}
 
     # -------------------------------------------------------------- Sync
     async def sync_state(self, _req):
@@ -1257,6 +1277,109 @@ class WebUI:
     async def autolearn_stop(self, _req):
         self.coach.autolearn.stop()
         return web.json_response({"ok": True})
+
+    # ------------------------------------------------------------ Sprechtraining
+    _speech_busy = False
+
+    def _speech_rows(self, src: str) -> list[dict]:
+        return self.coach.db._rows("SELECT id, text FROM memories WHERE source=? ORDER BY id DESC LIMIT 60", (src,))
+
+    def _voice_params(self) -> dict:
+        eng = self.tts.engine
+        if eng == "xtts":
+            samp = self.tts.xtts_sampling()
+            return {"engine": eng, "xtts_speed": round(self.tts.xtts_speed(), 2), "xtts_temperature": round(samp["temperature"], 2)}
+        return {"engine": eng, "piper_speed": round(self.tts.speed(), 2)}
+
+    async def speech_state(self, _req):
+        c = self.coach
+        return web.json_response({"rules": self._speech_rows(c.SPEECH_SRC), "vocab": self._speech_rows(c.VOCAB_SRC),
+                                  "voice": self._voice_params(), "learn": bool(self.cfg.get_path("speech.learn", True))})
+
+    async def speech_feedback(self, req):
+        """👍/👎 auf eine Antwort im Chat oder Sprechtipp: daraus lernt Yvara AI, wie sie reden soll."""
+        d = await req.json()
+        if d.get("good"):
+            rule = self.coach.like_reply(d.get("reply", ""))
+            return web.json_response({"ok": bool(rule), "rule": rule})
+        fb = (d.get("feedback") or "").strip()
+        if not fb:
+            return web.json_response({"ok": False, "error": "Schreib kurz, was anders klingen soll"}, status=400)
+        if (err := await self._need_brain()) is not None:
+            return err
+        rule = await self.coach.learn_speech(fb, d.get("reply", ""), d.get("lang") or None)
+        if not rule:
+            return web.json_response({"ok": False, "error": "Daraus konnte ich keine Sprech-Regel machen"}, status=422)
+        return web.json_response({"ok": True, "rule": rule})
+
+    async def speech_vocab(self, req):
+        d = await req.json()
+        if (err := await self._need_brain()) is not None:
+            return err
+        self._speech_busy = True
+        try:
+            lang = d.get("lang") if d.get("lang") in ("de", "en") else "de"
+            phrases = await self.coach.learn_vocabulary(str(d.get("topic") or "")[:200], lang)
+        finally:
+            self._speech_busy = False
+        if not phrases:
+            return web.json_response({"ok": False, "error": "Keine neuen Ausdrücke bekommen"}, status=502)
+        return web.json_response({"ok": True, "phrases": phrases})
+
+    def _variant(self, base: dict) -> dict:
+        """Zweite Version mit leicht anderem Tempo/Ausdruck – du wählst, was natürlicher klingt."""
+        import random
+
+        b = dict(base)
+        if base["engine"] == "xtts":
+            b["xtts_speed"] = round(min(1.15, max(0.85, base["xtts_speed"] + random.choice([-0.06, -0.03, 0.03, 0.06]))), 2)
+            b["xtts_temperature"] = round(min(0.85, max(0.45, base["xtts_temperature"] + random.choice([-0.1, -0.05, 0.05, 0.1]))), 2)
+        else:
+            b["piper_speed"] = round(min(1.6, max(0.7, base["piper_speed"] + random.choice([-0.1, -0.05, 0.05, 0.1]))), 2)
+        return b
+
+    async def speech_practice(self, req):
+        d = await req.json()
+        if (err := await self._need_brain()) is not None:
+            return err
+        lang = d.get("lang") if d.get("lang") in ("de", "en") else "de"
+        self._speech_busy = True
+        try:
+            line = await self.coach.practice_line(lang)
+            a = self._voice_params()
+            b = self._variant(a)
+            out = []
+            for params in (a, b):
+                opts = {k: v for k, v in params.items() if k != "engine"}
+                try:
+                    path = await self.tts.synth(_strip_md(line), lang, opts)
+                    out.append({"audio": f"/audio/{path.name}", "params": params})
+                except Exception as e:
+                    return web.json_response({"ok": False, "error": f"Stimme ging nicht: {e}"}, status=500)
+        finally:
+            self._speech_busy = False
+        return web.json_response({"ok": True, "line": line, "lang": lang, "a": out[0], "b": out[1]})
+
+    async def speech_choose(self, req):
+        """Auswahl aus dem Sprechtraining: gewinnt B, übernimmt Yvara AI dessen Tempo/Ausdruck. Kommentar -> Sprech-Regel."""
+        d = await req.json()
+        saved = {}
+        if d.get("pick") == "b" and isinstance(d.get("params"), dict):
+            p = d["params"]
+            limits = {"xtts_speed": (0.85, 1.15), "xtts_temperature": (0.45, 0.85), "piper_speed": (0.7, 1.6)}
+            for k, (lo, hi) in limits.items():
+                if k in p:
+                    try:
+                        v = round(min(hi, max(lo, float(p[k]))), 2)
+                    except (TypeError, ValueError):
+                        continue
+                    save_user_value(self.cfg, f"tts.{k}", v)
+                    saved[k] = v
+        rule = ""
+        note = (d.get("note") or "").strip()
+        if note and (await self._need_brain()) is None:
+            rule = await self.coach.learn_speech(note, d.get("line", ""), d.get("lang") or None)
+        return web.json_response({"ok": True, "saved": saved, "rule": rule})
 
     async def enqueue(self, req):
         d = await req.json()
