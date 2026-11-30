@@ -623,7 +623,7 @@ document.querySelectorAll(".tabs button").forEach((b) => b.onclick = () => {
   document.querySelectorAll(".tabs button").forEach((x) => x.classList.toggle("active", x === b));
   document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("hidden", t.id !== "tab-" + b.dataset.tab));
   if (b.dataset.tab === "memory") loadMemories();
-  if (b.dataset.tab === "study") { loadLibrary(); loadSpeech(); }
+  if (b.dataset.tab === "study") { loadLibrary(); loadSpeech(); vtLoad(); }
   if (b.dataset.tab === "tactic") loadTactic();
   if (b.dataset.tab === "settings") checkUpdate();
   if (b.dataset.tab === "team") loadCallouts();
@@ -649,7 +649,7 @@ async function refresh(full = false) {
   $("#matchBadge").textContent = m.active ? `LIVE · ${m.summary}` : "Kein Match";
   $("#matchBadge").classList.toggle("live", m.active);
   const lr = state.learning || {};
-  const lk = { fortbildung: "🎓 Fortbildung", session: "📚 Lern-Session", sprechen: "🗣️ Sprechtraining" }[lr.kind] || "🎓";
+  const lk = { fortbildung: "🎓 Fortbildung", session: "📚 Lern-Session", sprechen: "🗣️ Sprechtraining", stimme: "🎙️ Stimmen-Training" }[lr.kind] || "🎓";
   $("#learnBadge").textContent = lr.on ? `${lk} läuft${lr.text ? " · " + lr.text : ""}` : "💤 Lernt gerade nicht";
   $("#learnBadge").classList.toggle("on", !!lr.on);
   $("#learnBadge").title = lr.on ? "Yvara AI lernt gerade – klicken für Details" : `Yvara AI lernt gerade nicht${lr.text ? " (zuletzt: " + lr.text + ")" : ""} – klicken zum Starten`;
@@ -1268,5 +1268,122 @@ setInterval(() => { if (!$("#tab-sync").classList.contains("hidden")) loadSync(f
   addEventListener("pageshow", (e) => { if (e.persisted) send("open"); });
   addEventListener("pagehide", () => send("closed"));
 })();
+
+// --- Stimme richtig anlernen ----------------------------------------------
+const vt = { mode: "read", texts: null, voice: null, rec: null, chunks: [], stream: null, t0: 0, timer: null };
+const vtKey = () => `vt:${($("#vtName").value || "").trim().toLowerCase()}:${$("#vtLang").value}:${vt.mode}`;
+function vtIdx() { try { return Number(localStorage.getItem(vtKey())) || 0; } catch (e) { return 0; } }
+function vtSetIdx(i) { try { localStorage.setItem(vtKey(), String(i)); } catch (e) {} vtShow(); }
+function vtList() { const t = vt.texts && vt.texts[$("#vtLang").value]; return t ? t[vt.mode] || [] : []; }
+function vtShow() {
+  $("#vtRec").classList.toggle("hidden", vt.mode === "upload"); $("#vtUpload").classList.toggle("hidden", vt.mode !== "upload");
+  const list = vtList(); if (!list.length) return;
+  const i = Math.min(vtIdx(), list.length - 1);
+  const done = new Set(((vt.voice && vt.voice.clips) || []).map((c) => c.id));
+  const cid = `${$("#vtLang").value}-${vt.mode}-${i}`;
+  $("#vtPos").textContent = `${vt.mode === "read" ? "Absatz" : "Frage"} ${i + 1} von ${list.length}${done.has(cid) ? " · ✓ schon aufgenommen (nochmal = ersetzen)" : ""}`
+    + (vt.mode === "free" ? " · einfach 30–90 Sekunden frei drauflos reden" : " · in Ruhe und natürlich vorlesen, wie du sonst redest");
+  $("#vtText").textContent = list[i];
+}
+async function vtLoad() {
+  const name = $("#vtName").value.trim();
+  const d = await api("/api/voicetrain" + (name ? "?name=" + encodeURIComponent(name) : ""));
+  if (failed(d)) return;
+  vt.texts = d.texts; vt.voice = d.voice || null;
+  $("#vtNames").innerHTML = (d.voices || []).map((v) => `<option value="${esc(v.name)}">${v.trained ? "✓ trainiert" : Math.round(v.seconds / 60) + " Min"}</option>`).join("");
+  const v = vt.voice || { seconds: 0, clips: [], status: {} };
+  const min = v.seconds / 60;
+  $("#vtBar").style.width = Math.min(100, min / 20 * 100) + "%";
+  $("#vtMin").textContent = `${min.toFixed(1)} von 10–20 Minuten` + (v.trained ? " · ✓ trainierte Stimme aktiv" : "");
+  $("#vtCount").textContent = v.clips.length;
+  $("#vtClips").innerHTML = "";
+  for (const c of v.clips.slice().reverse()) {
+    const li = document.createElement("li");
+    li.innerHTML = `<span>${{ read: "📖", free: "💬", upload: "📁" }[c.source] || "🎙️"} ${esc(c.prompt ? c.prompt.slice(0, 70) + "…" : c.id)} <small class="hint">${Math.round(c.speech)} s · ${c.lang}</small></span><b class="x" title="Löschen">✕</b>`;
+    li.querySelector(".x").onclick = async () => { await api(`/api/voicetrain/clip?name=${encodeURIComponent(name)}&cid=${encodeURIComponent(c.id)}`, { method: "DELETE" }); vtLoad(); };
+    $("#vtClips").appendChild(li);
+  }
+  const st = v.status || {};
+  const running = v.running || st.state === "preparing" || st.state === "running";
+  $("#vtStatus").textContent = st.state && st.state !== "idle" ? `Training: ${st.message || st.state}${running && st.progress ? " · " + Math.round(st.progress * 100) + " %" : ""}`
+    : (v.seconds < (v.min_s || 300) ? `Training ab ${Math.round((v.min_s || 300) / 60)} Minuten möglich, besser 10–20.` : "Bereit zum Trainieren.");
+  $("#vtTrain").disabled = !name || running || v.seconds < (v.min_s || 300);
+  $("#vtStop").classList.toggle("hidden", !running);
+  if (vt.lastState && vt.lastState !== st.state && st.state === "done") notice("Stimme trainiert", `${name} klingt jetzt nach der echten Stimme. Probier sie unter Start → Stimme aus.`, "ok");
+  if (vt.lastState && vt.lastState !== st.state && st.state === "error") notice("Training fehlgeschlagen", st.message || "", "err");
+  vt.lastState = st.state;
+  vtShow();
+}
+function vtCheck() {
+  if (!$("#vtName").value.trim()) { toast("Erst oben einen Namen für die Stimme eintragen", false, $("#vtName")); return false; }
+  if (!$("#vtConsent").checked) { toast("Bitte bestätigen, dass es deine Stimme ist oder die Person zugestimmt hat", false, $("#vtConsent")); return false; }
+  return true;
+}
+async function vtSend(blobs, extra) {
+  const fd = new FormData();
+  fd.append("name", $("#vtName").value.trim()); fd.append("consent", "true"); fd.append("lang", extra.lang || $("#vtLang").value);
+  fd.append("source", extra.source); if (extra.cid) fd.append("cid", extra.cid); if (extra.prompt) fd.append("prompt", extra.prompt);
+  for (const b of blobs) fd.append("audio", b, b.name || "aufnahme.webm");
+  try { return await fetch("/api/voicetrain/clip", { method: "POST", body: fd }).then((r) => r.json()); }
+  catch (e) { return { ok: false, error: String(e) }; }
+}
+$("#vtRecBtn").onclick = async () => {
+  if (vt.rec && vt.rec.state === "recording") { vt.rec.stop(); return; }
+  if (!vtCheck()) return;
+  try { vt.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: true, autoGainControl: true } }); }
+  catch (e) { toast("Mikrofon nicht verfügbar: " + e.message, false); return; }
+  const i = Math.min(vtIdx(), vtList().length - 1), mode = vt.mode, lang = $("#vtLang").value, prompt = vtList()[i];
+  vt.rec = new MediaRecorder(vt.stream); vt.chunks = [];
+  vt.rec.ondataavailable = (e) => vt.chunks.push(e.data);
+  vt.rec.onstop = async () => {
+    clearInterval(vt.timer); vt.stream.getTracks().forEach((t) => t.stop());
+    $("#vtRecBtn").textContent = "● Aufnahme starten"; $("#vtRecBtn").classList.remove("rec");
+    $("#vtRecInfo").textContent = "speichert …";
+    const r = await vtSend([new Blob(vt.chunks, { type: vt.rec.mimeType })], { source: mode, cid: `${lang}-${mode}-${i}`, prompt, lang });
+    if (failed(r)) { $("#vtRecInfo").textContent = ""; toast(r.error || "Aufnahme nicht gespeichert", false); return; }
+    $("#vtRecInfo").textContent = `✓ ${Math.round(r.added_s)} s gespeichert`;
+    vtSetIdx(Math.min(i + 1, vtList().length - 1)); vtLoad();
+  };
+  vt.rec.start(); vt.t0 = Date.now();
+  $("#vtRecBtn").textContent = "■ Fertig – speichern"; $("#vtRecBtn").classList.add("rec");
+  vt.timer = setInterval(() => { $("#vtRecInfo").textContent = `🔴 nimmt auf … ${Math.round((Date.now() - vt.t0) / 1000)} s`; }, 500);
+};
+$("#vtPrev").onclick = () => vtSetIdx(Math.max(0, vtIdx() - 1));
+$("#vtNext").onclick = () => vtSetIdx(Math.min(vtList().length - 1, vtIdx() + 1));
+document.querySelectorAll(".vt-modes button").forEach((b) => b.onclick = () => {
+  document.querySelectorAll(".vt-modes button").forEach((x) => x.classList.toggle("active", x === b));
+  vt.mode = b.dataset.vt; vtShow();
+});
+$("#vtLang").onchange = vtShow;
+$("#vtName").onchange = vtLoad;
+$("#vtUploadBtn").onclick = async () => {
+  const files = [...$("#vtFiles").files];
+  if (!files.length) { toast("Erst Dateien auswählen", false); return; }
+  if (!vtCheck()) return;
+  const b = $("#vtUploadBtn"); b.disabled = true; b.textContent = "lädt …";
+  const r = await vtSend(files, { source: "upload", lang: "auto" });
+  b.disabled = false; b.textContent = "Hochladen";
+  if (failed(r)) { notice("Clips nicht übernommen", r.error || "", "err"); return; }
+  notice("Clips übernommen", `${Math.round(r.added_s / 60 * 10) / 10} Minuten Sprache dazu.${r.errors && r.errors.length ? " Nicht verwendbar: " + r.errors.join(", ") : ""}`, "ok");
+  $("#vtFiles").value = ""; vtLoad();
+};
+$("#vtTrain").onclick = async () => {
+  const r = await act($("#vtTrain"), api("/api/voicetrain/train", { method: "POST", body: { name: $("#vtName").value.trim() } }), "Training gestartet", "Training nicht gestartet");
+  if (!failed(r)) notice("Stimme wird trainiert", "Das dauert je nach Grafikkarte 30–60 Minuten. Du kannst Yvara AI weiter benutzen – oben siehst du den Fortschritt. Bitte in der Zeit nicht zocken.", "learn");
+  else notice("Training nicht gestartet", r.error || "", "err");
+  vtLoad(); refresh();
+};
+$("#vtStop").onclick = async () => { await api("/api/voicetrain/stop", { method: "POST", body: { name: $("#vtName").value.trim() } }); notice("Training abgebrochen", "Die Aufnahmen bleiben erhalten.", "stop"); vtLoad(); };
+$("#vtDelete").onclick = async () => {
+  const name = $("#vtName").value.trim(); if (!name) return;
+  const b = $("#vtDelete");
+  if (!b.dataset.sure) { b.dataset.sure = "1"; b.textContent = "Wirklich alles löschen?"; setTimeout(() => { delete b.dataset.sure; b.textContent = "🗑 Alles löschen"; }, 4000); return; }
+  delete b.dataset.sure; b.textContent = "🗑 Alles löschen";
+  const r = await api("/api/voicetrain/delete", { method: "POST", body: { name } });
+  if (failed(r)) notice("Löschen fehlgeschlagen", r.error || "", "err");
+  else notice("Gelöscht", `Alle Aufnahmen und die trainierte Stimme „${name}“ sind von diesem PC entfernt.`, "stop");
+  vtLoad();
+};
+setInterval(() => { if (!$("#tab-study").classList.contains("hidden") && vt.texts) vtLoad(); }, 5000);
 
 $("#learnBadge").onclick = () => document.querySelector('.tabs button[data-tab="study"]').click();

@@ -261,6 +261,30 @@
       <ul id="spRules" class="mems"></ul>
       <label class="lbl">Wortschatz</label>
       <ul id="spWords" class="mems"></ul>
+      <hr style="border-color:var(--line);margin:16px 0">
+      <label class="lbl">🎙️ Stimme richtig anlernen</label>
+      <p class="hint">Damit eine eigene Stimme wirklich nach der Person klingt (Stimmlage, Betonung), braucht Yvara AI
+      10–20 Minuten Aufnahmen. Lies die Texte vor, rede frei zu den Fragen oder lade eigene Clips hoch (auch lange).
+      Schon jede neue Aufnahme macht die Stimme etwas natürlicher; mit „Stimme trainieren“ lernt sie sie richtig (Grafikkarte nötig, ca. 30–60 Min).</p>
+      <div class="privacy">🔒 Bleibt alles auf diesem PC (<code>data/voices/training</code>) – nichts wird hochgeladen.
+      „Alles löschen“ entfernt Aufnahmen und trainierte Stimme komplett.</div>
+      <div class="row"><input id="vtName" class="grow" list="vtNames" placeholder="Name der Stimme, z. B. Daniel"><datalist id="vtNames"></datalist>
+        <select id="vtLang"><option value="de">Deutsch</option><option value="en">English</option></select></div>
+      <label class="toggle"><input type="checkbox" id="vtConsent"> Das ist meine Stimme – oder die Person hat zugestimmt</label>
+      <div class="vt-meter"><div class="bar"><i id="vtBar"></i></div><span id="vtMin" class="hint">0 von 10–20 Minuten</span></div>
+      <div class="row vt-modes"><button class="ghost small active" data-vt="read">📖 Vorlesen</button><button class="ghost small" data-vt="free">💬 Frei reden</button><button class="ghost small" data-vt="upload">📁 Eigene Clips</button></div>
+      <div id="vtRec" class="practice">
+        <div class="hint" id="vtPos"></div>
+        <p id="vtText" class="vt-text"></p>
+        <div class="row"><button id="vtRecBtn">● Aufnahme starten</button><button class="ghost" id="vtPrev">◀ Zurück</button><button class="ghost" id="vtNext">Weiter ▶</button><span id="vtRecInfo" class="hint"></span></div>
+      </div>
+      <div id="vtUpload" class="practice hidden">
+        <p class="hint">Audio- oder Videodateien (wav, mp3, m4a, ogg, webm, mp4 …), auch mehrere und lange. Nur die Stimme dieser Person, möglichst ohne Musik und andere Sprecher.</p>
+        <div class="row"><input type="file" id="vtFiles" multiple accept="audio/*,video/*"><button id="vtUploadBtn">Hochladen</button></div>
+      </div>
+      <details><summary class="hint">Aufnahmen anzeigen (<span id="vtCount">0</span>)</summary><ul id="vtClips" class="mems"></ul></details>
+      <div class="row"><button id="vtTrain">🚀 Stimme trainieren</button><button class="ghost" id="vtStop">Abbrechen</button><button class="danger" id="vtDelete">🗑 Alles löschen</button></div>
+      <div id="vtStatus" class="hint"></div>
     </div>
 
     <div class="tab hidden" id="tab-tactic">
