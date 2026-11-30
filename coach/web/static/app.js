@@ -1142,3 +1142,22 @@ $("#syncSave").onclick = async () => {
 };
 document.querySelector('.tabs button[data-tab="sync"]').addEventListener("click", () => loadSync(true));
 setInterval(() => { if (!$("#tab-sync").classList.contains("hidden")) loadSync(false); }, 2000);
+
+
+// ---------------------------------------------------------------- Fenster zu = Yvara AI beenden
+// Jedes App-Fenster meldet sich an; beim Schließen meldet es sich per sendBeacon ab. Ist danach kein
+// Fenster mehr offen, beendet sich Yvara AI nach 5 s komplett (Neuladen meldet sich sofort wieder an).
+(() => {
+  const isLocal = ["127.0.0.1", "localhost", "[::1]"].includes(location.hostname);
+  if (!isLocal) return;
+  const id = Math.random().toString(36).slice(2) + Date.now().toString(36);
+  const send = (state) => {
+    const body = JSON.stringify({ id, state });
+    if (state === "closed" && navigator.sendBeacon) navigator.sendBeacon("/api/window", new Blob([body], { type: "text/plain" }));
+    else fetch("/api/window", { method: "POST", body, keepalive: true }).catch(() => {});
+  };
+  send("open");
+  setInterval(() => send("open"), 30000);  // falls Yvara AI zwischendurch neu gestartet wurde
+  addEventListener("pageshow", (e) => { if (e.persisted) send("open"); });
+  addEventListener("pagehide", () => send("closed"));
+})();

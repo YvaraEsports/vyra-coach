@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 import re
@@ -149,6 +150,9 @@ class WebUI:
         self.cfg = cfg
         self.coach = coach
         self.tts = tts
+        self._windows: set[str] = set()  # offene App-Fenster/Tabs auf diesem PC
+        self._close_timer: asyncio.TimerHandle | None = None
+        self.close_grace_s = 5.0  # so lange auf ein neu geladenes Fenster warten, bevor beendet wird
         self.app = web.Application(client_max_size=25 * 1024 * 1024, middlewares=[_lan_guard, _no_cache])
         r = self.app.router
         r.add_get("/", self.index)
@@ -165,6 +169,7 @@ class WebUI:
         r.add_post("/api/caster/learn", self.caster_learn)
         r.add_get("/api/caster/preview.jpg", self.caster_preview)
         r.add_post("/api/quit", self.quit)
+        r.add_post("/api/window", self.window)
         r.add_get("/api/logs", self.logs)
         r.add_get("/api/sessions", self.sessions)
         r.add_post("/api/sessions", self.new_session)
@@ -275,11 +280,49 @@ class WebUI:
             return None
         return web.json_response({"ok": False, "error": b["message"]}, status=409)
 
-    async def quit(self, req):
-        """Vom App-Fenster beim Schließen: Yvara AI beenden (nur von diesem PC)."""
+    async def window(self, req):
+        """App-Fenster meldet sich an (open) bzw. ab (closed, per sendBeacon beim Schließen).
+        Ist danach 5 s lang kein Fenster mehr offen, beendet sich Yvara AI komplett – ein Neuladen
+        der Seite meldet sich sofort wieder an und bricht das ab."""
         if req.remote not in ("127.0.0.1", "::1"):
             return web.json_response({"ok": False}, status=403)
-        log.info("App-Fenster geschlossen – Yvara AI wird beendet (KI-Modelle werden aus dem Grafikspeicher entladen)")
+        try:
+            d = json.loads(await req.text() or "{}")
+        except ValueError:
+            d = {}
+        wid, state = str(d.get("id") or "")[:64], d.get("state")
+        if not wid:
+            return web.json_response({"ok": False}, status=400)
+        loop = asyncio.get_running_loop()
+        if state == "open":
+            self._windows.add(wid)
+            if self._close_timer is not None:
+                self._close_timer.cancel()
+                self._close_timer = None
+        elif state == "closed":
+            self._windows.discard(wid)
+            if not self._windows and self.cfg.get_path("desktop.quit_on_close", True) and self._close_timer is None:
+                def _gone() -> None:
+                    self._close_timer = None
+                    if not self._windows:
+                        log.info("App-Fenster geschlossen – Yvara AI wird beendet (KI-Modelle werden entladen, Ollama gestoppt)")
+                        self.begin_shutdown()
+                self._close_timer = loop.call_later(self.close_grace_s, _gone)
+        return web.json_response({"ok": True})
+
+    async def quit(self, req):
+        """Beenden-Button oder App-Fenster geschlossen: Yvara AI beenden (nur von diesem PC)."""
+        if req.remote not in ("127.0.0.1", "::1"):
+            return web.json_response({"ok": False}, status=403)
+        log.info("Yvara AI wird beendet (KI-Modelle werden aus dem Grafikspeicher entladen, Ollama gestoppt)")
+        self.begin_shutdown()
+        return web.json_response({"ok": True})
+
+    def begin_shutdown(self) -> None:
+        """Alles sauber beenden: Modelle entladen, Discord trennen, selbst gestartetes Ollama stoppen, Prozess zu."""
+        if getattr(self, "_shutting_down", False):
+            return
+        self._shutting_down = True
 
         async def shutdown() -> None:
             llm = getattr(self.coach, "llm", None)
@@ -302,7 +345,6 @@ class WebUI:
 
         asyncio.get_running_loop().call_later(0.3, lambda: asyncio.ensure_future(shutdown()))
         asyncio.get_running_loop().call_later(8, _stop_ollama_and_exit)  # spätestens nach 8 s ist alles zu
-        return web.json_response({"ok": True})
 
     async def logs(self, req):
         """Konsole in der App: letzte Zeilen aus data/logs/vyra.log (nur von diesem PC)."""
