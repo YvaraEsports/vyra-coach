@@ -127,6 +127,19 @@ def slug_voice(name: str) -> str:
     return s[:40] or "stimme"
 
 
+def _voicetrain_mark(voice: str) -> str:
+    """Cache-Kennung: ändert sich, sobald Aufnahmen dazukommen oder die Stimme neu trainiert wurde."""
+    try:
+        from .voicetrain import VoiceData
+
+        vd = VoiceData(voice[7:])
+        n = len(vd.clips()) if vd.meta_file.exists() else 0
+        t = int((vd.trained / "model.pth").stat().st_mtime) if vd.is_trained() else 0
+        return f"|r{n}|t{t}" if n or t else ""
+    except Exception:
+        return ""
+
+
 def custom_voices() -> list[str]:
     return sorted(p.stem for p in CUSTOM_DIR.glob("*.wav")) if CUSTOM_DIR.exists() else []
 
@@ -295,6 +308,7 @@ class TTS:
         self.last_used: dict = {}
         self.xtts_device = ""
         self._latents: dict[str, tuple] = {}
+        self._xtts_tuned: dict[str, object] = {}  # feingetunte Stimmen (data/voices/trained/<stimme>)
         self._warned: set[str] = set()
 
     def opt(self, key: str, default=None, opts: dict | None = None):
@@ -327,9 +341,11 @@ class TTS:
         eng = engine or self.engine
         voice = self.xtts_voice(lang, opts) if eng == "xtts" else self.supertonic_voice(opts) if eng == "supertonic" \
             else self.opt("piper_" + lang, "", opts)
-        if str(voice).startswith("custom:"):  # neu aufgenommene Stimme mit gleichem Namen -> neu erzeugen
+        if str(voice).startswith("custom:"):  # neu aufgenommene/trainierte Stimme mit gleichem Namen -> neu erzeugen
             wav = CUSTOM_DIR / f"{slug_voice(str(voice)[7:])}.wav"
             voice = f"{voice}@{int(wav.stat().st_mtime) if wav.exists() else 0}"
+            if eng == "xtts":
+                voice += _voicetrain_mark(str(voice).split("@")[0])
         same = self.opt("same_voice", False, opts)
         key = f"{eng}|{lang}|mix5|{self.cfg.get_path('tts.rate')}|{voice}|{same}|{self.xtts_speed(opts) if eng == "xtts" else self.speed(opts)}|{text}"
         if opts and opts.get("xtts_temperature") not in (None, "") and eng == "xtts":  # Caster-Emotion
@@ -375,6 +391,56 @@ class TTS:
         raise RuntimeError(f"Keine Sprachausgabe möglich: {last_err}")
 
     # ----------------------------------------------------------------- xtts
+    def unload_xtts(self) -> None:
+        """Alle XTTS-Modelle aus dem Grafikspeicher werfen (z. B. bevor das Stimmen-Training startet)."""
+        with self._xtts_lock:
+            self._xtts = None
+            self._xtts_tuned.clear()
+            self._latents.clear()
+        try:
+            import torch
+
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+        except Exception:
+            pass
+
+    def _xtts_model_for(self, voice: str):
+        """Feingetuntes Modell der Stimme (falls trainiert), sonst das normale XTTS-Modell."""
+        try:
+            from .voicetrain import trained_model_dir
+
+            tdir = trained_model_dir(voice)
+        except Exception:
+            tdir = None
+        if tdir is None:
+            return self._xtts_load()
+        key = str(tdir)
+        if key in self._xtts_tuned:
+            return self._xtts_tuned[key]
+        try:
+            import torch
+            from TTS.tts.configs.xtts_config import XttsConfig
+            from TTS.tts.models.xtts import Xtts
+
+            conf = XttsConfig()
+            conf.load_json(str(tdir / "config.json"))
+            model = Xtts.init_from_config(conf)
+            spk = tdir / "speakers_xtts.pth"
+            kw = dict(checkpoint_path=str(tdir / "model.pth"), vocab_path=str(tdir / "vocab.json"), eval=True,
+                      use_deepspeed=False, speaker_file_path=str(spk) if spk.exists() else None)
+            try:
+                model.load_checkpoint(conf, **kw)
+            except RuntimeError:  # Trainings-Checkpoint mit Zusatz-Gewichten -> nicht strikt laden
+                model.load_checkpoint(conf, strict=False, **kw)
+            model.to("cuda" if torch.cuda.is_available() else "cpu")
+            log.info("Trainierte Stimme %s geladen", voice)
+        except Exception as e:
+            log.warning("Trainierte Stimme %s konnte nicht geladen werden (%s) – nutze normales XTTS", voice, e)
+            model = self._xtts_load()
+        self._xtts_tuned[key] = model
+        return model
+
     def reset_xtts(self) -> None:
         """Fehlerzustand vergessen (z. B. nach dem Einrichten) – nächster Satz versucht XTTS erneut."""
         self._xtts_failed = None
@@ -430,16 +496,25 @@ class TTS:
 
     def _xtts_latents(self, model, voice: str):
         """Stimm-Merkmale einmal berechnen und merken – sonst kostet jede Zeile extra Zeit."""
-        if voice in self._latents:
-            return self._latents[voice]
+        key = f"{voice}#{id(model)}"
+        if key in self._latents:
+            return self._latents[key]
         if voice.startswith("custom:"):
             wav = CUSTOM_DIR / f"{slug_voice(voice[7:])}.wav"
             if not wav.exists():
                 raise FileNotFoundError(f"Eigene Stimme fehlt: {wav.name}")
             # Standard nutzt nur die ersten 6 s der Probe -> klingt kaum nach der Person. Ganze Probe (bis 30 s)
-            # in 4-s-Stücken mitteln: deutlich ähnlicher und stabiler.
+            # in 4-s-Stücken mitteln: deutlich ähnlicher und stabiler. Gibt es Aufnahmen aus „Stimme anlernen“,
+            # fließen bis zu 10 davon mit ein (Stimm-Merkmale über viele Sätze gemittelt = natürlichere Stimmlage).
+            refs = [str(wav)]
             try:
-                lat = model.get_conditioning_latents(audio_path=[str(wav)], gpt_cond_len=30, gpt_cond_chunk_len=4,
+                from .voicetrain import VoiceData
+
+                refs += [str(p) for p in VoiceData(voice[7:]).reference_files(10)]
+            except Exception:
+                pass
+            try:
+                lat = model.get_conditioning_latents(audio_path=refs, gpt_cond_len=30, gpt_cond_chunk_len=4,
                                                      max_ref_length=30)
             except TypeError:  # ältere/fremde Modelle ohne diese Parameter
                 lat = model.get_conditioning_latents(audio_path=[str(wav)])
@@ -448,8 +523,8 @@ class TTS:
             name = voice if voice in speakers else next(iter(speakers))
             sp = speakers[name]
             lat = (sp["gpt_cond_latent"], sp["speaker_embedding"])
-        self._latents[voice] = (lat[0], lat[1])
-        return self._latents[voice]
+        self._latents[key] = (lat[0], lat[1])
+        return self._latents[key]
 
     def xtts_sampling(self, opts: dict | None = None) -> dict:
         """Etwas ruhigeres Sampling als Coqui-Standard (0.75): bleibt näher an der geklonten Stimme."""
@@ -471,7 +546,8 @@ class TTS:
         return main
 
     def forget_voice(self, voice: str) -> None:
-        self._latents.pop(voice, None)
+        for k in [k for k in self._latents if k == voice or k.startswith(voice + "#")]:
+            self._latents.pop(k, None)
 
     def _xtts_synth(self, text: str, lang: str, opts: dict | None = None) -> Path:
         out = self._path(text, lang, "wav", opts, "xtts")
@@ -480,8 +556,8 @@ class TTS:
         import numpy as np
 
         with self._xtts_lock:  # eine Grafikkarte, ein Satz nach dem anderen
-            model = self._xtts_load()
             voice = self.xtts_voice(lang, opts)
+            model = self._xtts_model_for(voice)
             gpt, spk = self._xtts_latents(model, voice)
             log.debug("XTTS spricht %s mit Stimme %s", lang, voice)
             res = model.inference(xtts_text(text), lang if lang in ("de", "en") else "de", gpt, spk,

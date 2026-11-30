@@ -263,6 +263,15 @@ Ehrlich gesagt: Die Stimme selbst wird dadurch nicht neu „trainiert“. Am mei
 Aufnahme (Einstellungen → Stimme: 20–30 s, ruhiger Raum, normal und lebendig sprechen). Das Sprechtraining stimmt Tempo und
 Ausdruck ab und verbessert, *was* und *wie* sie redet (Wortwahl, Länge, Ton).
 
+### 🎙️ Stimme richtig anlernen (ab 0.20)
+Tab **Lernen → Stimme richtig anlernen**. Name der Stimme eintragen (z. B. eine schon vorhandene eigene Stimme), Zustimmung
+anhaken, dann 10–20 Minuten sammeln: **📖 Vorlesen** (22 Absätze Deutsch, 7 Englisch), **💬 Frei reden** (Fragen) oder
+**📁 Eigene Clips** hochladen (auch lange Dateien, Audio oder Video). Jede Aufnahme fließt sofort in die Stimmprobe ein.
+Ab 5 Minuten (besser 10–20) **🚀 Stimme trainieren**: die Aufnahmen werden an Pausen geschnitten, automatisch beschriftet und
+XTTS wird auf genau diese Stimme feingetunt (Nvidia-Grafikkarte nötig, ca. 30–60 Minuten, läuft im Hintergrund, oben sichtbar).
+Danach spricht die Stimme mit dem trainierten Modell. Alles bleibt lokal in `data/voices/training` und `data/voices/trained`;
+**🗑 Alles löschen** entfernt Aufnahmen und Modell vollständig. Von Hand: `python -m coach.audio.voicetrain train <stimme>`.
+
 ---
 
 ## Bildschirm zeigen: Yvara AI schaut zu

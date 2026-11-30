@@ -7,6 +7,7 @@ import logging
 import os
 import re
 import subprocess
+import time
 import wave
 from pathlib import Path
 
@@ -149,11 +150,12 @@ class WebUI:
     def __init__(self, cfg, coach, tts) -> None:
         self.cfg = cfg
         self.coach = coach
+        self._vt_procs: dict = {}  # Stimmen-Training: Stimme -> Prozess (None = bereitet vor)
         self.tts = tts
         self._windows: set[str] = set()  # offene App-Fenster/Tabs auf diesem PC
         self._close_timer: asyncio.TimerHandle | None = None
         self.close_grace_s = 5.0  # so lange auf ein neu geladenes Fenster warten, bevor beendet wird
-        self.app = web.Application(client_max_size=25 * 1024 * 1024, middlewares=[_lan_guard, _no_cache])
+        self.app = web.Application(client_max_size=400 * 1024 * 1024, middlewares=[_lan_guard, _no_cache])
         r = self.app.router
         r.add_get("/", self.index)
         r.add_static("/static", STATIC)
@@ -232,6 +234,12 @@ class WebUI:
         r.add_get("/api/library", self.library)
         r.add_delete("/api/library/{lid}", self.delete_lesson)
         r.add_post("/api/library/consolidate", self.consolidate)
+        r.add_get("/api/voicetrain", self.vt_state)
+        r.add_post("/api/voicetrain/clip", self.vt_clip)
+        r.add_delete("/api/voicetrain/clip", self.vt_clip_delete)
+        r.add_post("/api/voicetrain/train", self.vt_train)
+        r.add_post("/api/voicetrain/stop", self.vt_stop)
+        r.add_post("/api/voicetrain/delete", self.vt_delete)
         r.add_get("/api/speech", self.speech_state)
         r.add_post("/api/speech/feedback", self.speech_feedback)
         r.add_post("/api/speech/vocab", self.speech_vocab)
@@ -410,6 +418,12 @@ class WebUI:
             return {"on": True, "kind": "fortbildung", "text": al.get("message") or "läuft"}
         if self._speech_busy:
             return {"on": True, "kind": "sprechen", "text": "Sprechtraining"}
+        for name, proc in list(self._vt_procs.items()):
+            if proc is None or proc.poll() is None:
+                from ..audio.voicetrain import VoiceData
+
+                st = VoiceData(name).status()
+                return {"on": True, "kind": "stimme", "text": f"{name}: {st.get('message') or 'trainiert'}"}
         return {"on": False, "kind": "", "text": al.get("message") or st.get("message") or ""}
 
     # -------------------------------------------------------------- Sync
@@ -1276,6 +1290,135 @@ class WebUI:
 
     async def autolearn_stop(self, _req):
         self.coach.autolearn.stop()
+        return web.json_response({"ok": True})
+
+    # ------------------------------------------------------------ Stimme anlernen (Fine-Tuning)
+    @staticmethod
+    def _vt(name: str):
+        from ..audio.voicetrain import VoiceData
+
+        if not (name or "").strip():
+            raise web.HTTPBadRequest(text="Name der Stimme fehlt")
+        return VoiceData(name)
+
+    async def vt_state(self, req):
+        from ..audio import voicetrain as VT
+
+        from ..audio.tts import custom_voices
+
+        names = sorted(set(custom_voices()) | {p.name for p in VT.TRAIN_DIR.glob("*") if p.is_dir()})
+        out = {"texts": {lang: {"read": VT.paragraphs(lang), "free": VT.free_prompts(lang)} for lang in ("de", "en")},
+               "voices": [{"name": n, "trained": VT.VoiceData(n).is_trained(), "seconds": round(VT.VoiceData(n).seconds())}
+                          for n in names]}
+        name = req.query.get("name", "").strip()
+        if name:
+            vd = VT.VoiceData(name)
+            out["voice"] = vd.summary()
+            proc = self._vt_procs.get(vd.slug)
+            out["voice"]["running"] = bool(proc is None and vd.slug in self._vt_procs) or bool(proc and proc.poll() is None)
+        return web.json_response(out)
+
+    async def vt_clip(self, req):
+        """Aufnahme oder hochgeladene Datei(en) zur Stimme hinzufügen (bleibt lokal in data/voices/training)."""
+        from ..audio import voicetrain as VT
+
+        form = await req.post()
+        vd = self._vt(form.get("name", ""))
+        if form.get("consent") != "true":
+            return web.json_response({"ok": False, "error": "Bitte bestätigen, dass es deine Stimme ist oder die Person zugestimmt hat"}, status=400)
+        lang = form.get("lang") if form.get("lang") in ("de", "en") else "auto"
+        source = form.get("source") if form.get("source") in ("read", "free", "upload") else "upload"
+        files = [f for k, f in form.items() if k == "audio" and hasattr(f, "file")]
+        if not files:
+            return web.json_response({"ok": False, "error": "Keine Aufnahme bekommen"}, status=400)
+        added, errors = 0.0, []
+        for i, f in enumerate(files):
+            raw = f.file.read()
+            cid = form.get("cid") if len(files) == 1 and form.get("cid") else f"up-{int(time.time())}-{i}-{f.filename or ''}"
+            try:
+                audio = await asyncio.to_thread(VT.decode_any, raw)
+                if len(audio) > 40 * 60 * VT.SR:
+                    audio = audio[: 40 * 60 * VT.SR]
+                added += await asyncio.to_thread(vd.add, cid, audio, lang, source, form.get("prompt", ""))
+            except Exception as e:
+                errors.append(f"{f.filename or 'Aufnahme'}: {e}")
+        self.tts.forget_voice(f"custom:{vd.slug}")
+        if not added:
+            return web.json_response({"ok": False, "error": "; ".join(errors) or "Nichts gespeichert"}, status=422)
+        return web.json_response({"ok": True, "added_s": round(added, 1), "errors": errors, "voice": vd.summary()})
+
+    async def vt_clip_delete(self, req):
+        vd = self._vt(req.query.get("name", ""))
+        vd.remove(req.query.get("cid", ""))
+        self.tts.forget_voice(f"custom:{vd.slug}")
+        return web.json_response({"ok": True, "voice": vd.summary()})
+
+    async def vt_train(self, req):
+        from ..audio import voicetrain as VT
+        from ..config import ROOT
+
+        d = await req.json()
+        vd = self._vt(d.get("name", ""))
+        proc = self._vt_procs.get(vd.slug)
+        if (proc is None and vd.slug in self._vt_procs) or (proc and proc.poll() is None):
+            return web.json_response({"ok": False, "error": "Diese Stimme wird schon trainiert"}, status=409)
+        if vd.seconds() < VT.MIN_TRAIN_S:
+            return web.json_response({"ok": False, "error": f"Noch zu wenig Aufnahmen: {vd.seconds() / 60:.1f} von mindestens "
+                                      f"{VT.MIN_TRAIN_S // 60} Minuten (besser 10–20)"}, status=400)
+        stt = self.coach.stt
+        if stt is None:
+            return web.json_response({"ok": False, "error": "Spracherkennung nicht geladen – die braucht das Training zum Beschriften"}, status=503)
+        self._vt_procs[vd.slug] = None
+        vd.set_status(state="preparing", message="bereitet Aufnahmen vor …", progress=0.0, started=time.time())
+
+        def transcribe(audio16k, lang):
+            tr = stt.transcribe_sync(audio16k, lang)
+            return tr.text, tr.language
+
+        async def run():
+            try:
+                counts = await asyncio.to_thread(vd.prepare_dataset, transcribe)
+                if sum(counts.values()) < 20:
+                    vd.set_status(state="error", message="Zu wenig verständliche Sätze in den Aufnahmen gefunden")
+                    self._vt_procs.pop(vd.slug, None)
+                    return
+                self.tts.unload_xtts()  # Grafikspeicher fürs Training frei machen
+                self._vt_procs[vd.slug] = await asyncio.to_thread(VT.start_process, vd.slug, ROOT)
+                log.info("Stimmen-Training für %s gestartet (%s)", vd.name, counts)
+                while self._vt_procs.get(vd.slug) and self._vt_procs[vd.slug].poll() is None:
+                    await asyncio.sleep(5)
+                p = self._vt_procs.get(vd.slug)
+                if p is not None and p.returncode not in (0, None) and vd.status().get("state") not in ("error", "stopped"):
+                    vd.set_status(state="error", message=f"Training abgebrochen (Code {p.returncode}) – siehe {vd.dir / 'train.log'}")
+                self.tts.unload_xtts()  # danach mit der neuen Stimme neu laden
+                self.tts.forget_voice(f"custom:{vd.slug}")
+            except Exception as e:
+                log.exception("Stimmen-Training")
+                vd.set_status(state="error", message=f"Fehler: {e}")
+                self._vt_procs.pop(vd.slug, None)
+
+        asyncio.ensure_future(run())
+        return web.json_response({"ok": True, "voice": vd.summary()})
+
+    async def vt_stop(self, req):
+        d = await req.json()
+        vd = self._vt(d.get("name", ""))
+        p = self._vt_procs.get(vd.slug)
+        if p is not None and p.poll() is None:
+            p.terminate()
+        self._vt_procs.pop(vd.slug, None)
+        vd.set_status(state="stopped", message="abgebrochen")
+        return web.json_response({"ok": True})
+
+    async def vt_delete(self, req):
+        """Alles zu dieser Stimme löschen: Aufnahmen, Datensatz und trainiertes Modell."""
+        d = await req.json()
+        vd = self._vt(d.get("name", ""))
+        p = self._vt_procs.pop(vd.slug, None)
+        if p is not None and p.poll() is None:
+            p.terminate()
+        self.tts.unload_xtts()
+        await asyncio.to_thread(vd.delete_all)
         return web.json_response({"ok": True})
 
     # ------------------------------------------------------------ Sprechtraining
