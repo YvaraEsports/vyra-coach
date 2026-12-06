@@ -10,6 +10,7 @@ from pathlib import Path
 from aiohttp import web
 
 from ..config import save_user_value
+from .guard import local_only
 
 log = logging.getLogger(__name__)
 STATIC = Path(__file__).parent / "static"
@@ -19,7 +20,7 @@ LOCAL = ("127.0.0.1", "::1")
 class SenderUI:
     def __init__(self, cfg, sender) -> None:
         self.cfg, self.sender = cfg, sender
-        self.app = web.Application()
+        self.app = web.Application(middlewares=[local_only])
         r = self.app.router
         r.add_get("/", self.index)
         r.add_get("/api/sync", self.get)

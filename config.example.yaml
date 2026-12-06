@@ -46,6 +46,7 @@ discord:
   auto_join_channels: []          # z. B. ["Scrims", "Liga"]: Yvara AI kommt von selbst, sobald jemand reingeht, und geht, wenn alle weg sind
   follow_user: null               # dein Discord-Name/ID: Yvara AI kommt automatisch mit in deinen Voice-Channel
   text_chat: true                 # @Yvara AI im Textchat (Developer-Portal: "Message Content Intent" an)
+  admin_role: Coach-Admin         # wer diese Rolle hat (oder „Server verwalten“ darf), darf /coach update, say, team, mode, /learn … benutzen
 
 # Coaching-Modus: live = macht Calls im Spiel | observe = schaut still zu, Feedback nach Runde/Map/Match
 #                 teach = Training / Private Match: erklärt Schritt für Schritt (Wege, Aim, Taktiken)

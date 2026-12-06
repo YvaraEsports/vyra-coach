@@ -16,6 +16,7 @@ from aiohttp import web
 
 from ..audio.tts import CACHE
 from ..config import save_user_value
+from .guard import browser_request_ok
 
 log = logging.getLogger(__name__)
 STATIC = Path(__file__).parent / "static"
@@ -66,6 +67,27 @@ def lan_request_ok(remote: str | None, method: str, path: str) -> bool:
     return ip.is_private and method in ("GET", "HEAD") and path.startswith(LAN_PATHS)
 
 
+def local_llm_url(url: str) -> bool:
+    """Lokale KI (Ollama/LM Studio) nur auf diesem PC oder im Heimnetz – sonst gingen Chats/Bilder an Fremde."""
+    import ipaddress
+    import urllib.parse
+
+    try:
+        parts = urllib.parse.urlsplit(url.strip())
+    except ValueError:
+        return False
+    host = (parts.hostname or "").lower()
+    if parts.scheme not in ("http", "https") or not host:
+        return False
+    if host == "localhost" or host.endswith((".localhost", ".local", ".lan", ".home.arpa")):
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return ip.is_loopback or ip.is_private
+
+
 def lan_ip() -> str:
     """Eigene Adresse im Heimnetz (es wird nichts gesendet)."""
     import socket
@@ -84,6 +106,11 @@ def lan_ip() -> str:
 async def _lan_guard(request, handler):
     if not lan_request_ok(request.remote, request.method, request.path):
         raise web.HTTPForbidden(text="Nur das Caster-Overlay ist im Heimnetz freigegeben")
+    h = request.headers
+    if not browser_request_ok(request.method, request.path, request.host, h.get("Origin"), h.get("Sec-Fetch-Site"), LAN_PATHS):
+        log.warning("🔒 Sicherheit: fremde Anfrage abgewiesen (%s %s, Host %s, Origin %s)", request.method,
+                    request.path, request.host, h.get("Origin"))
+        raise web.HTTPForbidden(text="Anfrage von fremder Webseite abgewiesen")
     return await handler(request)
 
 
@@ -735,6 +762,9 @@ class WebUI:
             data.pop("tts.engine")
         if data.get("web.research") and not allowed(self.cfg, "web_search"):
             data["web.research"] = False
+        if data.get("llm.base_url") and not local_llm_url(str(data["llm.base_url"])):
+            return web.json_response({"ok": False, "error": "KI-Adresse muss auf diesem PC oder im Heimnetz liegen "
+                                      "(z. B. http://localhost:11434/v1)"}, status=400)
         for key, typ in SETTINGS.items():
             if key in data:
                 val = data[key]

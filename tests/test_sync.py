@@ -119,3 +119,15 @@ def test_main_app_sync_settings(tmp_path, monkeypatch):
             assert len(st["code"]) == 6 and st["receiver"] is None
 
     asyncio.run(go())
+
+
+def test_sync_locks_after_wrong_codes():
+    from coach.sync import LOCK_S, MAX_FAILS, SyncReceiver
+
+    r = SyncReceiver(code="123456")
+    for _ in range(MAX_FAILS):
+        assert not r.locked("192.168.1.50", now=1000.0)
+        r._fail("192.168.1.50", now=1000.0)
+    assert r.locked("192.168.1.50", now=1001.0)
+    assert not r.locked("192.168.1.51", now=1001.0)
+    assert not r.locked("192.168.1.50", now=1000.0 + LOCK_S + 1)

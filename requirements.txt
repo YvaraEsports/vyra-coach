@@ -8,7 +8,7 @@ piper-tts>=1.8.0              # lokale neuronale Stimme (offline, eigene Stimme 
 pyttsx3>=2.98; sys_platform == "win32"  # Windows-Systemstimme als Fallback
 soundcard>=0.4.3              # Mikrofon + Loopback (Discord-Comms mithören)
 PyAudioWPatch>=0.2.12; sys_platform == "win32"  # Windows: WASAPI-Mikro + Loopback für jedes Geräteformat
-aiohttp>=3.9                  # lokale Chat-Oberfläche
+aiohttp>=3.14.5               # lokale Chat-Oberfläche (ältere Versionen haben bekannte Sicherheitslücken)
 numpy>=1.26
 mss>=10.0                     # schnelle Bildschirmaufnahme
 opencv-python-headless>=4.10  # Bildverarbeitung

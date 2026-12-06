@@ -16,6 +16,7 @@ import base64
 import json
 import logging
 import shutil
+import re
 import subprocess
 import time
 from pathlib import Path
@@ -47,6 +48,9 @@ def _audio_16k(path: Path) -> np.ndarray:
     raw = subprocess.run(["ffmpeg", "-v", "quiet", "-i", str(path), "-vn", "-f", "f32le", "-ac", "1", "-ar", "16000", "-"],
                          capture_output=True, check=True).stdout
     return np.frombuffer(raw, dtype=np.float32)
+
+
+VIDEO_URL_RE = re.compile(r"https://(www\.|m\.)?(youtube\.com|youtu\.be|twitch\.tv)/", re.I)
 
 
 def _download(url: str) -> tuple[Path, str]:
@@ -114,7 +118,7 @@ class Studier:
 
     # ------------------------------------------------------------- control
     def start(self, source: str, title: str = "", mode_hint: str = "", note: str = "", own_team: bool = False,
-              max_minutes: float | None = None) -> int:
+              max_minutes: float | None = None, allow_local: bool = True) -> int:
         if self.active:
             raise RuntimeError("Es läuft schon eine Lern-Session")
         self._stop = False
@@ -126,8 +130,12 @@ class Studier:
         if source == "screen":
             kind, ref = "screen", "screen"
         elif source.startswith(("http://", "https://")):
+            if not VIDEO_URL_RE.match(source):
+                raise RuntimeError("Nur YouTube- oder Twitch-Links")
             kind, ref = "url", source
         else:
+            if not allow_local:
+                raise RuntimeError("Lokale Dateien nur über die App, nicht über Discord")
             kind, ref = "video", source
         self.source_id = self.lib.add_source(kind, ref, title or ref, note)
         self.status = {"running": True, "kind": kind, "title": title or ref, "progress": 0.0, "lessons": 0,
