@@ -36,6 +36,47 @@ def check_dave_lib() -> str | None:
     return v
 
 
+# Befehle, die nur Coach-Admins benutzen dürfen (Server-Besitzer, „Server verwalten“, Rolle discord.admin_role
+# oder die Person aus discord.follow_user). Alle anderen (join, ask, stats, Match-Befehle …) bleiben für das Team offen.
+ADMIN_COMMANDS = {
+    "coach update", "coach say", "coach team", "coach mode", "coach stil", "coach language", "coach callout",
+    "coach watch", "coach unwatch", "coach focus", "coach callouts",
+    "learn video", "learn start", "learn stop", "learn queue", "learn video_stop",
+}
+
+
+def is_coach_admin(cfg, member) -> bool:
+    """Darf diese Person den Coach umstellen? (Discord-Mitglied oder User)"""
+    if member is None:
+        return False
+    guild = getattr(member, "guild", None)
+    if guild is not None and getattr(guild, "owner_id", None) == member.id:
+        return True
+    perms = getattr(member, "guild_permissions", None)
+    if perms is not None and (perms.administrator or perms.manage_guild):
+        return True
+    role = str(cfg.get_path("discord.admin_role", "Coach-Admin") or "").strip().lower()
+    if role and any(r.name.lower() == role or str(r.id) == role for r in getattr(member, "roles", []) or []):
+        return True
+    follow = str(cfg.get_path("discord.follow_user") or "").strip().lower()
+    return bool(follow) and follow in (str(member.id), member.name.lower())
+
+
+class GuardedTree(app_commands.CommandTree):
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        cmd = interaction.command
+        name = cmd.qualified_name if cmd is not None else ""
+        if name not in ADMIN_COMMANDS or is_coach_admin(self.client.cfg, interaction.user):
+            return True
+        log.warning("🔒 Discord: %s wollte /%s benutzen (keine Coach-Admin-Rechte)", interaction.user, name)
+        try:
+            await interaction.response.send_message(
+                "🔒 Nur Coach-Admins (Server verwalten oder Rolle „Coach-Admin“) dürfen das.", ephemeral=True)
+        except Exception:
+            pass
+        return False
+
+
 class CoachBot(commands.Bot):
     def __init__(self, cfg, player) -> None:
         intents = discord.Intents.default()
@@ -44,7 +85,7 @@ class CoachBot(commands.Bot):
         intents.messages = True
         # Für @Yvara AI im Textchat: im Developer-Portal "Message Content Intent" aktivieren
         intents.message_content = bool(cfg.get_path("discord.text_chat", True))
-        super().__init__(command_prefix="!coach ", intents=intents)
+        super().__init__(command_prefix="!coach ", intents=intents, tree_cls=GuardedTree)
         self.cfg = cfg
         self.player = player  # DiscordPlayer
         self.coach = None     # wird von app.py gesetzt
@@ -139,6 +180,8 @@ class CoachBot(commands.Bot):
         try:
             from .config import save_user_value
 
+            if not is_coach_admin(self.cfg, member):
+                return  # sonst könnte jeder Gast festlegen, wem der Coach folgt
             if str(self.cfg.get_path("discord.owner_id") or "") != str(member.id) and not self.cfg.get_path("discord.follow_user"):
                 save_user_value(self.cfg, "discord.owner_id", str(member.id))
                 log.info("Merke mir %s als Person am Yvara-AI-PC (für „Coach, komm rein“)", member.display_name)
@@ -270,7 +313,8 @@ class CoachBot(commands.Bot):
             # nur auf ausdrücklichen Wunsch ins Internet („recherchier mal…“, „google mal…“, „search online…“)
             research = any(w in text.lower() for w in ("recherch", "google", "im internet", "online nach", "search online",
                                                        "look it up", "such im netz", "such online"))
-            reply = await self.coach.chat(sess, f"[{message.author.display_name}] {text}", web=research, source="discord")
+            src = "discord-admin" if is_coach_admin(self.cfg, message.author) else "discord"
+            reply = await self.coach.chat(sess, f"[{message.author.display_name}] {text}", web=research, source=src)
         for i in range(0, len(reply), 1900):
             await message.reply(reply[i : i + 1900], mention_author=False)
 
@@ -516,7 +560,8 @@ def build_groups(bot: CoachBot) -> list[app_commands.Group]:
         db = bot.coach.db
         key = f"discord-{inter.channel_id}"
         sess = next((s["id"] for s in db.sessions() if s["title"] == key), None) or db.new_session(key)
-        reply = await bot.coach.chat(sess, message, web=research, source="discord")
+        src = "discord-admin" if is_coach_admin(bot.cfg, inter.user) else "discord"
+        reply = await bot.coach.chat(sess, message, web=research, source=src)
         await _ack(inter, reply)
 
     @l.command(name="video", description="Lern-Modus: Video-Link, Datei oder 'screen' (Stream auf dem Bildschirm)")
@@ -524,7 +569,7 @@ def build_groups(bot: CoachBot) -> list[app_commands.Group]:
     async def study(inter: discord.Interaction, source: str, mode: app_commands.Choice[str] | None = None,
                     title: str = "", own_team: bool = False):
         try:
-            bot.coach.studier.start(source, title, mode.value if mode else "", own_team=own_team)
+            bot.coach.studier.start(source.strip(), title, mode.value if mode else "", own_team=own_team, allow_local=False)
         except RuntimeError as e:
             return await _ack(inter, f"⚠️ {e}", True)
         await _ack(inter, f"📚 {bot.coach.name} lernt jetzt von: {title or source}"

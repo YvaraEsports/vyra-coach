@@ -412,6 +412,15 @@ Tipp: In CoD unter Grafik „VRAM-Skalierungsziel“ auf 70–80 % stellen, dami
   („recherchier mal …“, „google mal …“).
 - **Die KI kann nichts ausführen:** keine Befehle, kein Code, kein Dateizugriff, kein Hochladen. KI-Antworten werden nur
   gesprochen/angezeigt. Updates kommen ausschließlich aus dem eingestellten Repo.
+- **Schutz der App-Oberfläche (ab 0.21):** Fremde Webseiten im Browser können die Oberfläche auf `127.0.0.1` nicht mehr
+  fernsteuern (Origin-/Host-Prüfung gegen CSRF und DNS-Rebinding). Die KI-Adresse (`llm.base_url`) muss auf diesem PC
+  oder im Heimnetz liegen.
+- **Discord-Rechte (ab 0.21):** `/coach update`, `/coach say`, `/coach team`, `/coach mode`, `/coach stil`, `/coach language`,
+  `/coach focus`, `/coach callout(s)`, `/coach watch/unwatch` und `/learn video/start/stop/queue` dürfen nur Coach-Admins:
+  Server-Besitzer, wer „Server verwalten“ darf, die Rolle **Coach-Admin** (`discord.admin_role`) oder `discord.follow_user`.
+  Alle anderen Befehle bleiben fürs Team offen. Nur Coach-Admins können über Discord Dinge im Gedächtnis speichern.
+- **Lern-Modus:** nur YouTube-/Twitch-Links; lokale Videodateien nur über die App, nicht über Discord.
+- **Sync:** nach 5 falschen Kopplungs-Codes wird die Adresse 15 Minuten gesperrt.
 
 ## Smalltalk und Stimmen per Sprachbefehl
 

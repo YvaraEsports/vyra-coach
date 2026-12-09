@@ -364,3 +364,99 @@ def test_speech_feedback_detected_in_talk(tmp_path, monkeypatch):
         assert SPEECH_FB_RE.search(_norm(t)), t
     for t in ("Wie spät ist es?", "Wir spielen heute Hardpoint"):
         assert not SPEECH_FB_RE.search(_norm(t)), t
+
+
+def test_browser_guard_blocks_foreign_sites():
+    from coach.web.guard import browser_request_ok as ok
+    from coach.web.server import LAN_PATHS
+
+    host = "127.0.0.1:8765"
+    assert ok("POST", "/api/settings", host, "http://127.0.0.1:8765", "same-origin")
+    assert ok("POST", "/api/settings", host, None, None)  # z. B. Start-Skript / Tests ohne Browser
+    assert ok("GET", "/api/memories", "localhost:8765", None, None)
+    # CSRF: fremde Webseite schickt POST an den lokalen Server
+    assert not ok("POST", "/api/settings", host, "https://evil.example", "cross-site")
+    assert not ok("POST", "/api/settings", host, None, "cross-site")
+    assert not ok("POST", "/api/settings", host, "null", None)
+    assert not ok("POST", "/api/quit", host, "http://127.0.0.1:3000", "same-site")  # anderer Dienst auf localhost
+    # DNS-Rebinding: fremder Hostname zeigt auf 127.0.0.1
+    assert not ok("GET", "/api/memories", "evil.example:8765", None, None)
+    assert not ok("POST", "/api/settings", "evil.example:8765", "http://evil.example:8765", "same-origin")
+    # Overlay im Heimnetz bleibt per LAN-IP erreichbar
+    assert ok("GET", "/overlay", "192.168.178.20:8765", None, None, LAN_PATHS)
+    assert not ok("GET", "/api/memories", "192.168.178.20:8765", None, None, LAN_PATHS)
+
+
+def test_web_rejects_csrf_and_remote_llm_url(tmp_path, monkeypatch):
+    coach = _coach(tmp_path, monkeypatch)
+    monkeypatch.setattr("coach.web.server.save_user_value", lambda cfg, k, v: cfg.set_path(k, v))
+    ui = WebUI(coach.cfg, coach, FakeTTS())
+    ui.swap_llm = lambda: None
+
+    async def go():
+        async with TestClient(TestServer(ui.app)) as c:
+            r = await c.post("/api/settings", data='{"coach.name": "Hacked"}',
+                             headers={"Origin": "https://evil.example", "Content-Type": "text/plain"})
+            assert r.status == 403 and coach.cfg.get_path("coach.name") != "Hacked"
+            r = await c.get("/api/state", headers={"Host": "evil.example:8765"})
+            assert r.status == 403
+            r = await c.post("/api/settings", json={"llm.base_url": "http://8.8.8.8/v1"})
+            assert r.status == 400 and coach.cfg.get_path("llm.base_url") != "http://8.8.8.8/v1"
+            r = await c.post("/api/settings", json={"llm.base_url": "http://192.168.178.30:11434/v1"})
+            assert r.status == 200 and coach.cfg.get_path("llm.base_url") == "http://192.168.178.30:11434/v1"
+
+    asyncio.run(go())
+
+
+def test_local_llm_url():
+    from coach.web.server import local_llm_url
+
+    assert local_llm_url("http://localhost:11434/v1") and local_llm_url("http://127.0.0.1:1234/v1")
+    assert local_llm_url("http://10.0.0.5:11434/v1") and local_llm_url("http://gaming-pc.local:11434/v1")
+    assert not local_llm_url("http://8.8.8.8/v1") and not local_llm_url("https://evil.example/v1")
+    assert not local_llm_url("file:///etc/passwd") and not local_llm_url("")
+
+
+def test_updater_skips_zip_slip(tmp_path):
+    import io
+    import zipfile
+
+    from coach.updater import apply_zip
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("repo-abc/coach/ok.py", "x = 1")
+        zf.writestr("repo-abc/../../evil.py", "boom")
+    target = tmp_path / "install"
+    target.mkdir()
+    res = apply_zip(buf.getvalue(), target)
+    assert (target / "coach" / "ok.py").exists() and res["changed_files"] == 1
+    assert not (tmp_path / "evil.py").exists() and not (tmp_path.parent / "evil.py").exists()
+
+
+def test_study_rejects_foreign_sources():
+    import pytest
+
+    from coach.study.study import VIDEO_URL_RE
+
+    assert VIDEO_URL_RE.match("https://www.youtube.com/watch?v=abc") and VIDEO_URL_RE.match("https://twitch.tv/videos/1")
+    assert not VIDEO_URL_RE.match("http://192.168.0.1/admin") and not VIDEO_URL_RE.match("https://evil.example/youtube.com/")
+    _ = pytest
+
+
+def test_discord_admin_check():
+    from types import SimpleNamespace as NS
+
+    from coach.config import Config
+    from coach.discord_bot import ADMIN_COMMANDS, is_coach_admin
+
+    cfg = Config({"discord": {"admin_role": "Coach-Admin"}})
+    guild = NS(owner_id=1)
+    perms = lambda admin=False, manage=False: NS(administrator=admin, manage_guild=manage)  # noqa: E731
+    owner = NS(id=1, name="boss", guild=guild, guild_permissions=perms(), roles=[])
+    mod = NS(id=2, name="mod", guild=guild, guild_permissions=perms(manage=True), roles=[])
+    coachrole = NS(id=3, name="cap", guild=guild, guild_permissions=perms(), roles=[NS(name="Coach-Admin", id=9)])
+    guest = NS(id=4, name="guest", guild=guild, guild_permissions=perms(), roles=[NS(name="Spieler", id=8)])
+    assert all(is_coach_admin(cfg, m) for m in (owner, mod, coachrole))
+    assert not is_coach_admin(cfg, guest) and not is_coach_admin(cfg, None)
+    assert {"coach update", "coach say", "learn video"} <= ADMIN_COMMANDS

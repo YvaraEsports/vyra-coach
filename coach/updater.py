@@ -80,6 +80,11 @@ def apply_zip(zip_bytes: bytes, target: Path = ROOT) -> dict:
             if not rel or _protected(rel):
                 continue
             dest = target / rel
+            try:
+                dest.resolve().relative_to(target.resolve())
+            except ValueError:
+                log.warning("Update: verdächtiger Pfad im Archiv übersprungen: %s", name)
+                continue
             data = zf.read(name)
             if dest.exists() and dest.read_bytes() == data:
                 continue

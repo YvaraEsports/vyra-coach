@@ -1673,6 +1673,9 @@ class Coach:
             merged.pop(0)
 
         async def handle_tool(name: str, data: dict) -> str:
+            if source == "discord" and name in ("save_memory", "save_callout"):
+                # Schutz vor Gedächtnis-Vergiftung: beliebige Server-Mitglieder dürfen nichts Dauerhaftes speichern
+                return "not allowed: only coach admins (or the app) can save memories/callouts – tell the user briefly"
             if name == "save_memory" and data.get("fact"):
                 db.add_memory(data["fact"], source)
                 return "saved"

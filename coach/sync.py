@@ -11,6 +11,7 @@ Protokoll (TCP, Standard-Port 9100): erste Zeile JSON {"hello":"yvara-sync","cod
 from __future__ import annotations
 
 import asyncio
+import hmac
 import ipaddress
 import json
 import logging
@@ -31,6 +32,8 @@ SR = 16000
 BLOCK = 480  # 30 ms, wie audio.input
 CODE_FILE = DATA_DIR / "sync_code.txt"
 MAX_PACKET = 4 * 1024 * 1024
+MAX_FAILS = 5      # falsche Codes pro IP …
+LOCK_S = 15 * 60   # … dann 15 Minuten gesperrt
 
 
 def pair_code() -> str:
@@ -77,10 +80,20 @@ class SyncReceiver:
         self.stats = {"video": False, "audio": False, "mic": False}
         self.audio_q: dict[str, queue.Queue] = {"A": queue.Queue(maxsize=400), "M": queue.Queue(maxsize=400)}
         self._server: asyncio.base_events.Server | None = None
+        self._fails: dict[str, list[float]] = {}  # IP -> Zeitpunkte falscher Codes (gegen Durchprobieren)
 
     async def start(self) -> None:
         self._server = await asyncio.start_server(self._handle, "0.0.0.0", self.port)
         log.info("🔗 Sync-Empfang bereit auf Port %s (Kopplungs-Code %s)", self.port, self.code)
+
+    def locked(self, peer: str, now: float | None = None) -> bool:
+        now = time.time() if now is None else now
+        recent = [t for t in self._fails.get(peer, []) if now - t < LOCK_S]
+        self._fails[peer] = recent
+        return len(recent) >= MAX_FAILS
+
+    def _fail(self, peer: str, now: float | None = None) -> None:
+        self._fails.setdefault(peer, []).append(time.time() if now is None else now)
 
     def close(self) -> None:
         if self._server:
@@ -97,7 +110,14 @@ class SyncReceiver:
         except Exception:
             writer.close()
             return
-        if hello.get("hello") != "yvara-sync" or str(hello.get("code", "")) != self.code:
+        if self.locked(peer):
+            log.warning("Sync: %s ist nach zu vielen falschen Codes für %d min gesperrt", peer, LOCK_S // 60)
+            writer.write(b'{"ok":false,"error":"locked"}\n')
+            await writer.drain()
+            writer.close()
+            return
+        if hello.get("hello") != "yvara-sync" or not hmac.compare_digest(str(hello.get("code", "")).encode(), self.code.encode()):
+            self._fail(peer)
             log.warning("Sync: falscher Kopplungs-Code von %s", peer)
             writer.write(b'{"ok":false,"error":"code"}\n')
             await writer.drain()
@@ -252,7 +272,8 @@ class SyncSender:
                     break
                 answer += chunk
             if b'"ok":true' not in answer:
-                self.error = "Falscher Kopplungs-Code" if b"code" in answer else "Laptop hat abgelehnt"
+                self.error = ("Zu viele falsche Codes – in 15 Minuten nochmal versuchen" if b"locked" in answer
+                              else "Falscher Kopplungs-Code" if b"code" in answer else "Laptop hat abgelehnt")
                 s.close()
                 return False
             s.settimeout(None)
