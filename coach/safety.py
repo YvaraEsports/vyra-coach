@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import ipaddress
 import logging
+import re
 import socket
 
 log = logging.getLogger(__name__)
@@ -63,7 +64,29 @@ def host_allowed(host: str | bytes | None) -> bool:
         return True  # direkte IPs: lokal (Ollama) und Discord-Sprachserver (kommen aus Discords Antwort, nicht von der KI)
     except ValueError:
         pass
-    return any(h == s or h.endswith("." + s) for s in ALLOWED_SUFFIXES + _extra)
+    return h in _video_cdn or any(h == s or h.endswith("." + s) for s in ALLOWED_SUFFIXES + _extra)
+
+
+_video_cdn: set[str] = set()
+
+
+def allow_video_cdn(info: dict) -> list[str]:
+    """Twitch-VODs kommen von CloudFront-Servern (dXXXX.cloudfront.net), die Twitch in der Video-Antwort nennt.
+    Freigegeben wird nur genau so ein Host, und nur aus einer Twitch-Antwort – nicht ganz cloudfront.net."""
+    from urllib.parse import urlparse
+
+    if not str(info.get("extractor_key") or info.get("extractor") or "").lower().startswith("twitch"):
+        return []
+    urls = [info.get("url")] + [f.get(k) for f in info.get("formats") or [] for k in ("url", "manifest_url", "fragment_base_url")]
+    new = []
+    for u in urls:
+        h = (urlparse(u).hostname or "").lower() if u else ""
+        if re.fullmatch(r"d[a-z0-9]{8,20}\.cloudfront\.net", h) and h not in _video_cdn:
+            _video_cdn.add(h)
+            new.append(h)
+    if new:
+        log.info("🔒 Twitch-Video-Server freigegeben: %s", ", ".join(new))
+    return new
 
 
 def _guarded_getaddrinfo(host, *args, **kwargs):

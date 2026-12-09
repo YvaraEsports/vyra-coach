@@ -190,6 +190,12 @@ class Library:
                 self._exec("UPDATE queue SET own_team=1 WHERE url=? AND status='queued'", (url,))
             return False
 
+    def retry(self, url: str) -> bool:
+        """Fehlgeschlagenen Link wieder in die Warteschlange (z. B. Start-Videos nach einem Update)."""
+        if self.conn.execute("SELECT 1 FROM sources WHERE ref=? AND status='done'", (url,)).fetchone():
+            return False
+        return self._exec("UPDATE queue SET status='queued' WHERE url=? AND status IN ('error', 'running')", (url,)).rowcount > 0
+
     def next_queued(self) -> dict | None:
         # Manuell geschickte Links zuerst
         row = self.conn.execute("SELECT * FROM queue WHERE status='queued' ORDER BY origin!='manual', id LIMIT 1").fetchone()
