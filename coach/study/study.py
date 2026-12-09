@@ -56,20 +56,21 @@ VIDEO_URL_RE = re.compile(r"https://(www\.|m\.)?(youtube\.com|youtu\.be|twitch\.
 def _download(url: str) -> tuple[Path, str]:
     import yt_dlp
 
+    from .. import safety
+
     DL_DIR.mkdir(parents=True, exist_ok=True)
-    h = 720
-    try:  # Lange VODs (Turniere, Streams über 2 h) in 480p laden: spart viele GB, Minimap/Killfeed bleiben lesbar
-        with yt_dlp.YoutubeDL({"quiet": True, "noplaylist": True}) as ydl:
-            if float(ydl.extract_info(url, download=False).get("duration") or 0) > 2 * 3600:
-                h = 480
-    except Exception as e:
-        log.debug("Videoinfo: %s", e)
+    with yt_dlp.YoutubeDL({"quiet": True, "noplaylist": True}) as ydl:
+        info = ydl.extract_info(url, download=False)
+    if info.get("is_live"):
+        raise RuntimeError("Live-Streams bitte im Bildschirm-Modus anschauen (Stream öffnen, dann 'Bildschirm').")
+    # Twitch liefert VODs über eigene CloudFront-Server: genau die Hosts aus Twitchs Antwort freigeben
+    safety.allow_video_cdn(info)
+    # Lange VODs (Turniere, Streams über 2 h) in 480p laden: spart viele GB, Minimap/Killfeed bleiben lesbar
+    h = 480 if float(info.get("duration") or 0) > 2 * 3600 else 720
     opts = {"format": f"bv*[height<={h}]+ba/b[height<={h}]/b", "outtmpl": str(DL_DIR / "%(id)s.%(ext)s"),
             "merge_output_format": "mp4", "quiet": True, "noprogress": True, "noplaylist": True}
     with yt_dlp.YoutubeDL(opts) as ydl:
-        info = ydl.extract_info(url, download=True)
-        if info.get("is_live"):
-            raise RuntimeError("Live-Streams bitte im Bildschirm-Modus anschauen (Stream öffnen, dann 'Bildschirm').")
+        info = ydl.process_ie_result(info, download=True)
         return Path(ydl.prepare_filename(info)).with_suffix(".mp4"), info.get("title") or url
 
 

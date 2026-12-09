@@ -97,3 +97,30 @@ def test_study_updates_player_profile_and_coaching(tmp_path, monkeypatch):
     assert "peekt allein" in content and "ProAR" in content
     assert list(coach.team.reports.glob("einzelcoaching_Player1_*.md"))
     assert asyncio.run(coach.player_coaching("Niemand")) is None
+
+
+def test_twitch_vod_cdn_allowed_only_from_twitch():
+    from coach import safety
+
+    host = "d3fi1amfgojobc.cloudfront.net"
+    assert not safety.host_allowed(host)
+    assert safety.allow_video_cdn({"extractor_key": "Generic", "formats": [{"url": f"https://{host}/x/index.m3u8"}]}) == []
+    assert not safety.host_allowed(host)
+    info = {"extractor_key": "TwitchVod", "formats": [{"url": f"https://{host}/abc/720p30/index-dvr.m3u8"},
+                                                      {"url": "https://evil.example.com/x.m3u8"},
+                                                      {"url": "https://xyz.cloudfront.net.evil.io/a"}]}
+    assert safety.allow_video_cdn(info) == [host]
+    assert safety.host_allowed(host)
+    assert not safety.host_allowed("evil.example.com") and not safety.host_allowed("dother12345.cloudfront.net")
+    safety._video_cdn.discard(host)
+
+
+def test_retry_failed_start_link(tmp_path):
+    lib = Library(tmp_path / "lib.db")
+    url = "https://www.twitch.tv/videos/2951188892"
+    lib.enqueue(url)
+    q = lib.next_queued()
+    lib.set_queue_status(q["id"], "error")
+    assert lib.next_queued() is None
+    assert lib.retry(url) and lib.next_queued()["url"] == url
+    assert not lib.retry("https://www.twitch.tv/videos/unbekannt")

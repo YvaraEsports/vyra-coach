@@ -268,6 +268,8 @@ Namen liest sie von Namensschildern, Killfeed, Scoreboard, Caster-Kommentar oder
 
 **Start-Videos:** Unter `autolearn.start_links` stehen Videos, die Yvara AI nach dem Start zuerst anschaut (jedes nur einmal).
 Vorbelegt sind zwei Turnier-VODs von Twitch; eigene Links einfach in `config.yaml` ergänzen.
+Klappt ein Start-Video nicht (z. B. Internet weg), versucht Yvara AI es beim nächsten Start nochmal.
+Twitch-VODs kommen von Twitchs CloudFront-Servern: genau die Server, die Twitch für das Video nennt, gibt die Netzwerk-Sperre automatisch frei (ab 0.23).
 
 ### 🗣️ Sprechtraining (ab 0.19)
 Tab **Lernen → Sprechtraining**:
