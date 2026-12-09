@@ -161,7 +161,12 @@ async def run(cfg, use_discord: bool = True, use_vision: bool = True, use_audio:
 
     async def autostart_learning() -> None:
         """Selbstständig weiterlernen, solange der PC an ist (pausiert automatisch während Matches)."""
-        if not cfg.get_path("autolearn.autostart", True):
+        # Feste Start-Videos (z. B. Twitch-VODs vom Turnier): einmal in die Warteschlange, schon fertige nicht nochmal
+        start_links = [str(u) for u in (cfg.get_path("autolearn.start_links", []) or []) if str(u).startswith("http")]
+        new_links = coach.autolearn.add_links(start_links) if start_links else 0
+        if new_links:
+            log.info("%d Start-Video(s) in die Lern-Warteschlange gelegt", new_links)
+        if not cfg.get_path("autolearn.autostart", True) and not new_links:
             return
         await asyncio.sleep(float(cfg.get_path("autolearn.autostart_delay_s", 90)))
         try:

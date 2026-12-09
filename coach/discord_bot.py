@@ -622,6 +622,14 @@ def build_groups(bot: CoachBot) -> list[app_commands.Group]:
         plan = await bot.coach.training_plan()
         await _ack(inter, "🏋️ Trainingsplan ist im Kanal." if plan else "Konnte keinen Plan erstellen.")
 
+    @g.command(name="spieler", description="Einzel-Coaching für einen Spieler (aus Matches, VODs und Pro-Vorbildern)")
+    async def player_coaching(inter: discord.Interaction, name: str):
+        await inter.response.defer(thinking=True)
+        plan = await bot.coach.player_coaching(name)
+        if plan is None and not any(p["ingame"].lower() == name.strip().lower() for p in bot.coach.roster()):
+            return await _ack(inter, f"⚠️ {name} ist nicht im Team. Spieler: " + ", ".join(p["ingame"] for p in bot.coach.roster()))
+        await _ack(inter, f"🎯 Einzel-Coaching für {name} ist im Kanal." if plan else "Konnte kein Einzel-Coaching erstellen.")
+
     @g.command(name="scout", description="Scouting-Report über ein Gegnerteam (mit Online-Recherche)")
     async def scout(inter: discord.Interaction, opponent: str):
         await inter.response.defer(thinking=True)

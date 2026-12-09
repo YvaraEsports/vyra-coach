@@ -208,6 +208,7 @@ $("#saveTeam").onclick = async () => {
 };
 $("#profSelect").onchange = async (e) => {
   const [kind, ...n] = e.target.value.split(":");
+  $("#pcBtn").classList.toggle("hidden", kind !== "player");
   $("#profile").innerHTML = md((await api(`/api/profile?kind=${kind}&name=${encodeURIComponent(n.join(":"))}`)).text);
 };
 
@@ -304,6 +305,14 @@ $("#timeoutBtn").onclick = async () => { await api("/api/timeout", { method: "PO
 $("#trainingBtn").onclick = async () => {
   const w = addMsg("assistant", "erstellt Trainingsplan …", "thinking");
   const r = await api("/api/training", { method: "POST", body: {} }); w.remove(); addMsg("assistant", r.plan || "Fehlgeschlagen.");
+};
+$("#pcBtn").onclick = async () => {
+  const [kind, ...n] = $("#profSelect").value.split(":");
+  if (kind !== "player") return;
+  const name = n.join(":");
+  const w = addMsg("assistant", `erstellt Einzel-Coaching für ${name} …`, "thinking");
+  const r = await api("/api/player_coaching", { method: "POST", body: { name } }); w.remove();
+  addMsg("assistant", r.plan || r.error || "Fehlgeschlagen.");
 };
 $("#scoutBtn").onclick = async () => {
   const opp = $("#mOpp").value.trim();

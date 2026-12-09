@@ -283,6 +283,16 @@ PROFILE_SCHEMA = obj({
     "matches_seen": INT,
 })
 
+PLAYER_COACHING = PERSONA + """
+INDIVIDUAL COACHING for ONE player of our team, like a pro coach in a 1-on-1 session. You get the player's role,
+long-term profile, ratings, what you saw them do in our VODs / streams (mistakes and good plays with timestamps),
+and good plays of pro players in the same role that you studied. Write a practical plan in the team's language:
+1) where they stand (short, honest, motivating), 2) the 3 most important things to fix, each with WHY, a concrete
+example from the footage (with timestamp) and what a pro in the same role does instead, 3) what to keep doing,
+4) drills for this week (exact setup, duration, goal), 5) one sentence to remember in-game.
+Markdown. If there is little data, say what you still need (e.g. more VODs of this player).
+"""
+
 PLAN = PERSONA + """
 Create a match strategy plan like a pro coach before the game: overall game plan, role for each player,
 spawn/rotation or round plans, setups, what to do if it goes wrong, and specific counters to the opponent's
@@ -383,6 +393,11 @@ lower when you are inferring. If the footage is not gameplay (menus, casters on 
 mode should be one of: hardpoint, snd, control, hijack, other. Write lesson texts in {lang}.
 In "callouts" list the location names (callouts) casters or players use, with the minimap zone (5x5 grid, A1 =
 top-left) when you can match them to the minimap, so you learn each map's callouts. Empty list if none.
+In "players" note what INDIVIDUAL players do, so you can later coach single players: read names from nameplates,
+the killfeed, the scoreboard, the caster's words or the streamer's POV (in a POV stream the streamer is the player).
+For each: role (smg, ar, flex, sniper or unknown), good=true for something worth copying (gunfight, positioning,
+timing, rotation, comms) or false for a mistake, a concrete observation and a short actionable tip.
+Only players whose name you can actually read or hear; empty list otherwise.
 """
 
 STUDY_SCHEMA = obj({
@@ -396,6 +411,9 @@ STUDY_SCHEMA = obj({
     })),
     # Callouts, die Caster/Spieler benutzen, mit Minimap-Zone (A1 = oben links, 5x5), falls erkennbar
     "callouts": arr(obj({"map": STR, "name": STR, "zone": STR, "note": STR})),
+    # Einzelne Spieler (eigene Spieler -> Profil, Pros -> Vorbild für die Rolle)
+    "players": arr(obj({"player": STR, "team": STR, "role": STR, "good": {"type": "boolean"},
+                        "observation": STR, "tip": STR, "confidence": {"type": "number"}})),
 })
 
 CONSOLIDATE = PERSONA + """
