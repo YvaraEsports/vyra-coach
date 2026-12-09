@@ -162,6 +162,10 @@ def detect_intent(text: str) -> str | None:
     return None
 
 
+# "Das ist unser Team / das bin ich" beim Link schicken -> Video als eigenes Team auswerten
+OWN_VOD_RE = re.compile(r"\b(unser(em|en|e)? (team|match|scrim|spiel|stream)|das (sind|bin) (wir|ich)|wir spielen|ich spiele|"
+                        r"our (team|match|scrim|stream)|that'?s (us|me)|we play|i play)\b")
+
 class Coach:
     def __init__(self, cfg, llm: LLM, teams, knowledge: Knowledge, voice, notify: Notify | None = None,
                  capture=None, hud=None, stt=None) -> None:
@@ -1482,14 +1486,16 @@ class Coach:
         return res
 
     # ---------------------------------------------------------------- lernen
-    async def _update_profile(self, kind: str, name: str, evidence: dict) -> None:
+    async def _update_profile(self, kind: str, name: str, evidence: dict, kind_of: str = "match") -> None:
         old = self.db.get_profile(kind, name)
         system = self._sys(P.PROFILE_UPDATE, kind=kind)
+        what = "LATEST MATCH" if kind_of == "match" else "VOD / STREAM REVIEW"
         content = (f"WRITE IN: {self.lang}\n{kind.upper()}: {name}\nEXISTING PROFILE: {json.dumps(old, ensure_ascii=False) or '{}'}\n"
-                   f"NEW EVIDENCE FROM LATEST MATCH: {json.dumps(evidence, ensure_ascii=False)}")
+                   f"NEW EVIDENCE FROM {what}: {json.dumps(evidence, ensure_ascii=False)}")
         new = await self.llm.ask(system, content, deep=True, schema=P.PROFILE_SCHEMA, max_tokens=8000)
         if new:
-            new["matches_seen"] = int(old.get("matches_seen", 0)) + 1
+            new["matches_seen"] = int(old.get("matches_seen", 0)) + (1 if kind_of == "match" else 0)
+            new["vods_seen"] = int(old.get("vods_seen", 0)) + (0 if kind_of == "match" else 1)
             self.db.set_profile(kind, name, new)
 
     async def learn_from_match(self, match_id: int) -> None:
@@ -1612,12 +1618,42 @@ class Coach:
             await self.notify(report[:1800], path)
         return report
 
+    async def player_coaching(self, name: str) -> str | None:
+        """Einzel-Coaching für einen Spieler: Profil + was in VODs gesehen wurde + Pro-Vorbilder derselben Rolle."""
+        p = next((x for x in self.roster() if x["ingame"].lower() == name.strip().lower()), None)
+        if not p:
+            return None
+        lib = self.library
+        own = lib.player_notes(p["ingame"], 60) if lib else []
+        pros = lib.role_models(p.get("role", ""), 25) if lib else []
+        fmt = lambda r: (f"- [{'+' if r['good'] else '-'}] {r['mode'] or '?'} {r['map'] or ''} "
+                         f"@{int((r['t_video'] or 0) // 60)}:{int((r['t_video'] or 0) % 60):02d}: {r['observation']} -> {r['tip']}")
+        rating = next((r for r in self.db.player_ratings() if r["player"].lower() == p["ingame"].lower()), None)
+        content = "\n\n".join(x for x in [
+            f"WRITE IN: {self.lang}",
+            f"PLAYER: {p['ingame']} (role: {p.get('role') or 'unknown'}) in team {self.team.name}",
+            f"PROFILE: {json.dumps(self.db.get_profile('player', p['ingame']), ensure_ascii=False) or '{}'}",
+            f"RATINGS: {json.dumps(rating, ensure_ascii=False)}" if rating else "",
+            "SEEN IN OUR VODS / STREAMS:\n" + "\n".join(fmt(r) for r in own) if own else "SEEN IN OUR VODS: nothing yet",
+            "PRO ROLE MODELS (good plays, same role if known):\n" + "\n".join(
+                f"- {r['player']} ({r['team'] or 'pro'}, {r['role']}): {r['observation']} -> {r['tip']}" for r in pros) if pros else "",
+            "LONG-TERM MEMORY:\n" + "\n".join(f"- {m}" for m in self.db.relevant_memories(p["ingame"], 15)),
+        ] if x)
+        plan = await self.llm.ask(self._sys(P.PLAYER_COACHING), content, deep=True, max_tokens=12000)
+        if plan:
+            self.team.reports.mkdir(parents=True, exist_ok=True)
+            safe = re.sub(r"[^A-Za-z0-9_-]+", "_", p["ingame"])
+            path = self.team.reports / f"einzelcoaching_{safe}_{time.strftime('%Y-%m-%d')}.md"
+            path.write_text(plan, encoding="utf-8")
+            await self.notify(f"🎯 Einzel-Coaching für {p['ingame']}:\n" + plan[:1700], path)
+        return plan
+
     def profile_text(self, kind: str, name: str) -> str:
         p = self.db.get_profile(kind, name)
         if not p:
             return f"Noch kein Profil für {name}. Nach dem ersten Match lerne ich dazu."
         sec = lambda title, key: f"**{title}:**\n" + "\n".join(f"- {x}" for x in p.get(key, [])) if p.get(key) else ""
-        parts = [f"## {name} ({p.get('matches_seen', 0)} Matches)", p.get("summary", ""),
+        parts = [f"## {name} ({p.get('matches_seen', 0)} Matches, {p.get('vods_seen', 0)} Videos)", p.get("summary", ""),
                  sec("Stärken", "strengths"), sec("Schwächen", "weaknesses"), sec("Gewohnheiten", "tendencies"),
                  sec("Fokus", "focus"), sec("Fortschritt", "progress")]
         return "\n\n".join(x for x in parts if x)
@@ -1631,7 +1667,7 @@ class Coach:
         links = re.findall(r"https?://(?:www\.)?(?:youtube\.com|youtu\.be|twitch\.tv|m\.twitch\.tv)/\S+", text)
         queued = 0
         if links and self.autolearn:
-            queued = self.autolearn.add_links(links)
+            queued = self.autolearn.add_links(links, own_team=bool(OWN_VOD_RE.search(text.lower())))
             if not self.autolearn.active and self.cfg.get_path("autolearn.start_on_link", True):
                 self.autolearn.start()
         history = db.chat(session_id, limit=30)

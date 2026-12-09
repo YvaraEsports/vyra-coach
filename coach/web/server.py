@@ -229,6 +229,7 @@ class WebUI:
         r.add_post("/api/plan", self.plan)
         r.add_get("/api/profile", self.profile)
         r.add_post("/api/training", self.training)
+        r.add_post("/api/player_coaching", self.player_coaching)
         r.add_post("/api/scout", self.scout)
         r.add_post("/api/clip", self.clip)
         r.add_post("/api/timeout", self.timeout)
@@ -914,6 +915,15 @@ class WebUI:
 
     async def profile(self, req):
         return web.json_response({"text": self.coach.profile_text(req.query.get("kind", "player"), req.query.get("name", ""))})
+
+    async def player_coaching(self, req):
+        d = await req.json()
+        if (err := await self._need_brain()) is not None:
+            return err
+        plan = await self.coach.player_coaching(str(d.get("name", "")))
+        if plan is None and not any(p["ingame"].lower() == str(d.get("name", "")).strip().lower() for p in self.coach.roster()):
+            return web.json_response({"error": "Spieler nicht im Team"}, status=404)
+        return web.json_response({"plan": plan})
 
     async def training(self, _req):
         return web.json_response({"plan": await self.coach.training_plan()})

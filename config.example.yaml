@@ -171,6 +171,9 @@ autolearn:                 # Fortbildungsmodus: selbstständig lernen, bis du st
   results_per_query: 4
   reflect_every: 3          # nach so vielen Videos eigene Taktiken entwickeln
   twitch_channels: [callofdutyleague]   # VODs dieser Kanäle mit einbeziehen
+  start_links:              # diese Videos/VODs schaut Yvara AI nach dem Start zuerst an (jedes nur einmal)
+    - https://www.twitch.tv/videos/2951188892
+    - https://www.twitch.tv/videos/2953732475
   keep_videos: false        # geladene Videos nach der Analyse löschen
 
 callouts:

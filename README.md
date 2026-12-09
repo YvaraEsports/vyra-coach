@@ -191,7 +191,7 @@ Dafür muss sie die **Callouts eurer Maps** kennen:
 ### Discord-Befehle
 Discord erlaubt höchstens 25 Unterbefehle pro Befehl, deshalb gibt es drei:
 
-- `/coach` join · leave · ask · chat · say · mode · teach · next · callout · callouts · language · team · focus · stats · profile · scout · training · update
+- `/coach` join · leave · ask · chat · say · mode · teach · next · callout · callouts · language · team · focus · stats · profile · spieler · scout · training · update
 - `/match` start · end · score · plan · review · note · clip · timeout
 - `/learn` start · stop · queue · video · video_stop · ideas · playbook
 
@@ -250,6 +250,24 @@ Tipp: Laptop oder PC einfach laufen lassen. Mit `autolearn.max_hours` / `max_vid
 bis du stoppst. Die einzelne Lern-Session ist für genau *ein* Video, einen Live-Stream auf dem Bildschirm oder eure eigenen
 Scrims (Fehler-Analyse fürs Team). Oben in der App zeigt die Anzeige **🎓 … läuft / 💤 Lernt gerade nicht** jederzeit, ob sie
 gerade lernt. Nach Start und Stopp kommt ein Bestätigungs-Fenster.
+
+### 🎯 Einzelne Spieler besser machen (ab 0.22)
+
+Beim Anschauen jedes Videos (Twitch-VOD, YouTube, Datei, Bildschirm) schreibt Yvara AI auch auf, was **einzelne Spieler** machen:
+Namen liest sie von Namensschildern, Killfeed, Scoreboard, Caster-Kommentar oder dem Streamer im POV.
+
+- **Eure Spieler** (Name wie im Team eingetragen, Clan-Tags und Groß/klein egal): Fehler und gute Aktionen mit Zeitstempel landen
+  im **Spieler-Profil**. Das Profil fließt in Live-Calls, Reviews, Trainingspläne und den Chat ein.
+- **Andere Spieler / Pros:** Gute Aktionen werden als **Vorbild für die Rolle** gespeichert (SMG, AR, Flex, Sniper).
+  Tragt im Team bei jedem Spieler die Rolle ein, dann bekommt z. B. euer SMG-Spieler Tipps von Pro-SMGs.
+- **Einzel-Coaching:** Tab *Team → Profil ansehen →* Spieler wählen → **🎯 Einzel-Coaching**, oder `/coach spieler name`.
+  Yvara AI schreibt einen persönlichen Plan: die 3 wichtigsten Baustellen mit Beispiel aus dem Video, was ein Pro in der
+  Rolle anders macht, was gut ist, Drills für die Woche. Liegt auch unter `reports/` und im Discord-Report-Kanal.
+- **Eigene Streams/VODs im Chat schicken:** Schreibst du dazu z. B. „das ist unser Team“, „das bin ich“ oder „wir spielen“,
+  wertet Yvara AI das Video als euer Team aus (Fehler-Analyse ins Team-Gedächtnis).
+
+**Start-Videos:** Unter `autolearn.start_links` stehen Videos, die Yvara AI nach dem Start zuerst anschaut (jedes nur einmal).
+Vorbelegt sind zwei Turnier-VODs von Twitch; eigene Links einfach in `config.yaml` ergänzen.
 
 ### 🗣️ Sprechtraining (ab 0.19)
 Tab **Lernen → Sprechtraining**:

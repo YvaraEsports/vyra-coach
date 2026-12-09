@@ -57,7 +57,14 @@ def _download(url: str) -> tuple[Path, str]:
     import yt_dlp
 
     DL_DIR.mkdir(parents=True, exist_ok=True)
-    opts = {"format": "bv*[height<=720]+ba/b[height<=720]/b", "outtmpl": str(DL_DIR / "%(id)s.%(ext)s"),
+    h = 720
+    try:  # Lange VODs (Turniere, Streams über 2 h) in 480p laden: spart viele GB, Minimap/Killfeed bleiben lesbar
+        with yt_dlp.YoutubeDL({"quiet": True, "noplaylist": True}) as ydl:
+            if float(ydl.extract_info(url, download=False).get("duration") or 0) > 2 * 3600:
+                h = 480
+    except Exception as e:
+        log.debug("Videoinfo: %s", e)
+    opts = {"format": f"bv*[height<={h}]+ba/b[height<={h}]/b", "outtmpl": str(DL_DIR / "%(id)s.%(ext)s"),
             "merge_output_format": "mp4", "quiet": True, "noprogress": True, "noplaylist": True}
     with yt_dlp.YoutubeDL(opts) as ydl:
         info = ydl.extract_info(url, download=True)
@@ -97,6 +104,7 @@ class Studier:
         self.status: dict = {"running": False}
         self._stop = False
         self._screen_transcript: list[tuple[float, str]] = []
+        self._seen_players: dict[str, list[dict]] = {}
         self.own_team = False
 
     # ------------------------------------------------------------ settings
@@ -122,6 +130,7 @@ class Studier:
         if self.active:
             raise RuntimeError("Es läuft schon eine Lern-Session")
         self._stop = False
+        self._seen_players = {}
         self.own_team = own_team
         self.max_minutes = max_minutes
         if own_team and self.coach:
@@ -158,6 +167,7 @@ class Studier:
     async def _guard(self, coro) -> None:
         try:
             await coro
+            await self._update_players()
             self.lib.update_source(self.source_id, status="done", progress=1.0, ended=time.time())
             self.status.update(running=False, progress=1.0, message="fertig")
         except Exception as e:
@@ -201,6 +211,7 @@ class Studier:
             les.setdefault("map", res.get("map_detected", ""))
             if not les.get("mode"):
                 les["mode"] = mode_hint or res.get("mode_detected", "")
+        self._player_notes(res, t_video, mode_hint)
         if getattr(self, "own_team", False) and self.coach:
             # Eigene Fehler/Stärken gehören ins Team-Gedächtnis, nicht in die Pro-Bibliothek
             for les in lessons:
@@ -216,6 +227,48 @@ class Studier:
         self.status["lessons"] = self.status.get("lessons", 0) + n
         self.status["last_summary"] = res.get("summary", "")
         return lessons
+
+    def _roster_name(self, name: str) -> str | None:
+        """Spielername aus dem Video einem eigenen Spieler zuordnen (Groß/klein, Clan-Tags egal)."""
+        if not self.coach or not name:
+            return None
+        n = re.sub(r"[^a-z0-9]", "", name.lower())
+        for p in self.coach.roster():
+            r = re.sub(r"[^a-z0-9]", "", str(p.get("ingame", "")).lower())
+            if r and len(r) >= 3 and (n == r or (len(n) >= 3 and (r in n or n in r))):
+                return p["ingame"]
+        return None
+
+    def _player_notes(self, res: dict, t_video: float, mode_hint: str) -> None:
+        items = []
+        for it in res.get("players", []) or []:
+            if float(it.get("confidence", 0.5)) < 0.35:
+                continue
+            ours = self._roster_name(it.get("player", ""))
+            if ours:
+                it = {**it, "player": ours, "ours": True,
+                      "role": it.get("role") if it.get("role") not in (None, "", "unknown")
+                      else next((p.get("role", "") for p in self.coach.roster() if p["ingame"] == ours), "")}
+                self._seen_players.setdefault(ours, []).append(
+                    {"t": f"{int(t_video // 60)}:{int(t_video % 60):02d}", "good": bool(it.get("good")),
+                     "observation": it.get("observation", ""), "tip": it.get("tip", "")})
+            it.setdefault("mode", mode_hint or res.get("mode_detected", ""))
+            it.setdefault("map", res.get("map_detected", ""))
+            items.append(it)
+        if items:
+            self.lib.add_player_notes(self.source_id, t_video, items)
+            self.status["player_notes"] = self.status.get("player_notes", 0) + len(items)
+
+    async def _update_players(self) -> None:
+        """Nach dem Video: Profile der eigenen Spieler mit dem Gesehenen aktualisieren."""
+        if not self.coach or not self._seen_players:
+            return
+        self.status["message"] = "aktualisiert Spieler-Profile …"
+        title = self.status.get("title", "")
+        await asyncio.gather(*(self.coach._update_profile(
+            "player", name, {"source": f"VOD/Stream: {title}", "vod_observations": notes[-40:]}, kind_of="vod")
+            for name, notes in self._seen_players.items()), return_exceptions=True)
+        log.info("Spieler-Profile aus Video aktualisiert: %s", ", ".join(self._seen_players))
 
     def _sys(self, template: str, **kw) -> str:
         if self.coach:

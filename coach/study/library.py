@@ -33,6 +33,10 @@ CREATE TABLE IF NOT EXISTS callouts (
   id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, map TEXT, name TEXT, zone TEXT, aliases TEXT, note TEXT,
   source TEXT, hits INTEGER DEFAULT 1, UNIQUE(map, name)
 );
+CREATE TABLE IF NOT EXISTS player_notes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, source_id INTEGER, t_video REAL, player TEXT, team TEXT, role TEXT,
+  ours INTEGER DEFAULT 0, good INTEGER DEFAULT 0, mode TEXT, map TEXT, observation TEXT, tip TEXT, confidence REAL
+);
 CREATE TABLE IF NOT EXISTS playbooks (
   mode TEXT PRIMARY KEY, ts REAL, data TEXT, lessons_used INTEGER
 );
@@ -54,6 +58,8 @@ class Library:
         for col, decl in (("duration", "REAL DEFAULT 0"), ("watched_s", "REAL DEFAULT 0"), ("ended", "REAL")):
             if col not in have:
                 self.conn.execute(f"ALTER TABLE sources ADD COLUMN {col} {decl}")
+        if "own_team" not in {r[1] for r in self.conn.execute("PRAGMA table_info(queue)").fetchall()}:
+            self.conn.execute("ALTER TABLE queue ADD COLUMN own_team INTEGER DEFAULT 0")
 
     def _exec(self, sql: str, args: tuple = ()):
         cur = self.conn.execute(sql, args)
@@ -171,14 +177,17 @@ class Library:
         return "\n".join(out)
 
     # ------------------------------------------------------- lern-queue
-    def enqueue(self, url: str, title: str = "", origin: str = "manual", duration: float | None = None) -> bool:
+    def enqueue(self, url: str, title: str = "", origin: str = "manual", duration: float | None = None,
+                own_team: bool = False) -> bool:
         if self.conn.execute("SELECT 1 FROM sources WHERE ref=? AND status='done'", (url,)).fetchone():
             return False
         try:
-            self._exec("INSERT INTO queue (ts, url, title, origin, duration) VALUES (?,?,?,?,?)",
-                       (time.time(), url, title, origin, duration))
+            self._exec("INSERT INTO queue (ts, url, title, origin, duration, own_team) VALUES (?,?,?,?,?,?)",
+                       (time.time(), url, title, origin, duration, int(own_team)))
             return True
         except sqlite3.IntegrityError:
+            if own_team:  # Link schon in der Warteschlange: jetzt als "unser Team" markieren
+                self._exec("UPDATE queue SET own_team=1 WHERE url=? AND status='queued'", (url,))
             return False
 
     def next_queued(self) -> dict | None:
@@ -253,3 +262,55 @@ class Library:
 
     def delete_callout(self, cid: int) -> None:
         self._exec("DELETE FROM callouts WHERE id=?", (cid,))
+
+    # ------------------------------------------------- Spieler-Beobachtungen
+    def add_player_notes(self, source_id: int | None, t_video: float, items: list[dict]) -> int:
+        """Was Yvara AI an einzelnen Spielern gesehen hat (eigene Spieler und Pros als Vorbild)."""
+        n = 0
+        for it in items:
+            if not (it.get("player") or "").strip() or not (it.get("observation") or it.get("tip")):
+                continue
+            self._exec(
+                "INSERT INTO player_notes (ts, source_id, t_video, player, team, role, ours, good, mode, map, observation, tip, confidence) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (time.time(), source_id, t_video, it["player"].strip(), it.get("team", ""), norm_role(it.get("role", "")),
+                 int(bool(it.get("ours"))), int(bool(it.get("good"))), (it.get("mode") or "").lower(), it.get("map", ""),
+                 it.get("observation", ""), it.get("tip", ""), float(it.get("confidence", 0.5))),
+            )
+            n += 1
+        return n
+
+    def player_notes(self, player: str, limit: int = 60) -> list[dict]:
+        return self._rows("SELECT * FROM player_notes WHERE lower(player)=lower(?) ORDER BY id DESC LIMIT ?", (player.strip(), limit))
+
+    def role_models(self, role: str = "", limit: int = 25) -> list[dict]:
+        """Gute Aktionen anderer (Pro-)Spieler – als Vorbild für eine Rolle."""
+        role = norm_role(role)
+        if role and role != "unknown":
+            rows = self._rows("SELECT * FROM player_notes WHERE ours=0 AND good=1 AND role=? ORDER BY confidence DESC, id DESC LIMIT ?",
+                              (role, limit))
+            if rows:
+                return rows
+        return self._rows("SELECT * FROM player_notes WHERE ours=0 AND good=1 ORDER BY confidence DESC, id DESC LIMIT ?", (limit,))
+
+    def players_seen(self, limit: int = 50) -> list[dict]:
+        return self._rows("SELECT player, MAX(team) AS team, MAX(role) AS role, MAX(ours) AS ours, COUNT(*) AS notes "
+                          "FROM player_notes GROUP BY lower(player) ORDER BY notes DESC LIMIT ?", (limit,))
+
+
+ROLES = {
+    "smg": ("smg", "entry", "slayer", "rush", "sub"),
+    "ar": ("ar", "anchor", "obj", "objective", "support", "assault rifle", "sturm"),
+    "flex": ("flex",),
+    "sniper": ("sniper", "snipe", "scharf"),
+}
+
+
+def norm_role(role: str | None) -> str:
+    """Freitext-Rolle ("Main AR", "SMG/Entry", "Flex") auf smg / ar / flex / sniper / unknown abbilden."""
+    words = set((role or "").lower().replace("/", " ").replace("-", " ").replace(",", " ").split())
+    text = " " + " ".join(sorted(words)) + " "
+    for key, keys in ROLES.items():
+        if any(f" {k} " in text or (" " in k and k in (role or "").lower()) for k in keys):
+            return key
+    return "unknown"

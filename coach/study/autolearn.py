@@ -119,8 +119,8 @@ class AutoLearner:
     def active(self) -> bool:
         return bool(self.task and not self.task.done())
 
-    def add_links(self, links: list[str]) -> int:
-        return sum(self.lib.enqueue(u.strip(), origin="manual") for u in links if u.strip().startswith("http"))
+    def add_links(self, links: list[str], own_team: bool = False) -> int:
+        return sum(self.lib.enqueue(u.strip(), origin="manual", own_team=own_team) for u in links if u.strip().startswith("http"))
 
     def start(self, topics: str = "", links: list[str] | None = None) -> None:
         self.add_links(links or [])
@@ -214,7 +214,7 @@ class AutoLearner:
             while self.studier.active:  # z. B. manuelle Session läuft noch
                 await asyncio.sleep(2)
             live = str(item.get("origin") or "").startswith("live")
-            self.studier.start(item["url"], item["title"] or "", note="autolearn",
+            self.studier.start(item["url"], item["title"] or "", note="autolearn", own_team=bool(item.get("own_team")),
                                max_minutes=float(self.c("max_live_minutes" if live else "max_minutes_per_video",
                                                         90 if live else 25)))
             await self.studier.task
