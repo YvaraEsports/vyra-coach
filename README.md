@@ -111,15 +111,18 @@ Hinweis: Ein Claude.ai-Abo (Pro/Max) kann für eigene Programme wie Yvara AI **n
 3. In Yvara AI: *Einstellungen → KI-Modell → Ollama*, Modellname eintragen, speichern. Wechsel geht ohne Neustart.
    (Oder in `config.yaml`: `llm.provider: ollama` und `llm.local_model: gemma3:12b`.)
 
-**Ollama läuft nur mit Yvara AI:** Läuft Ollama beim Start nicht, startet Yvara AI es selbst (unsichtbar) und
-beendet es beim Schließen wieder, samt Modellen im Grafikspeicher. Ein Ollama, das du selbst gestartet hast,
-lässt Yvara AI in Ruhe. Damit beim Zocken ohne Coach keine KI im Hintergrund läuft, den Ollama-Autostart abschalten:
-- **Windows:** Task-Manager → *Autostart-Apps* → „Ollama“ → *Deaktivieren*. Läuft Ollama gerade, unten rechts
-  im Infobereich (Pfeil ^) das Lama-Symbol → Rechtsklick → *Quit Ollama*.
-- **Mac:** Systemeinstellungen → Allgemein → *Anmeldeobjekte* → „Ollama“ entfernen; in der Menüleiste
-  Lama-Symbol → *Quit Ollama*. Mit Homebrew installiert: einmal `brew services stop ollama` im Terminal.
+**Ollama läuft nur mit Yvara AI (ab 0.24 komplett automatisch):** Läuft Ollama beim Start nicht, startet Yvara AI
+es selbst (unsichtbar) und beendet es beim Schließen wieder, samt Modellen im Grafikspeicher. Außerdem schaltet
+Yvara AI beim Start den Ollama-Autostart ab (Windows-Autostart, macOS-Anmeldeobjekt der Ollama-App, `brew services`)
+und beendet beim Schließen auch ein Ollama, das schon vorher lief. Ohne Yvara AI läuft also keine KI im Hintergrund,
+nichts kostet Akku oder Grafikspeicher.
 
-Abschalten lässt sich das Verhalten in `config.yaml` mit `llm.ollama_autostart: false` bzw. `llm.ollama_stop_on_exit: false`.
+Sofort, ohne Yvara AI zu starten: `ollama_aus_mac.command` (Mac) bzw. `ollama_aus_windows.bat` (Windows)
+doppelklicken. Das beendet Ollama und schaltet den Autostart ab.
+
+Einstellbar in `config.yaml`: `llm.ollama_autostart`, `llm.ollama_stop_on_exit`, `llm.ollama_stop_any_on_exit`
+(auch fremd gestartetes Ollama beenden) und `llm.ollama_block_autostart` (Autostart abschalten). Nutzt du Ollama
+auch für andere Programme, setze die letzten beiden auf `false`.
 
 LM Studio geht genauso (*Provider: LM Studio / OpenAI-kompatibel*, Server in LM Studio starten). Online-Recherche läuft lokal
 über eine kostenlose DuckDuckGo-Suche. Tipp: Für den Fortbildungsmodus über Nacht lohnt sich lokal besonders, weil es nichts kostet.
@@ -372,6 +375,17 @@ Yvara AI holt sich Updates selbst von GitHub (`update.repo` in `config.yaml`, St
 ---
 
 ## Daten & Datenschutz
+
+**Mikrofon nur bei Bedarf (ab 0.24):** Yvara AI öffnet Mikrofon und Comms-Mithören (Loopback) nur, wenn sie im
+Discord-Voice ist oder du oben in der App auf **🎙️ Mikro aus/an** klickst. Sonst ist das Mikrofon wirklich zu,
+auch beim Start am Mac (kein orangener Mikrofon-Punkt). Verlässt sie den Voice-Channel, geht es sofort wieder aus.
+Der 📞 Call in der App nutzt das Mikrofon nur, solange der Call läuft. Einstellbar unter *Einstellungen → Mikrofon
+und Comms-Mithören* (`audio.listen: auto | always | off`).
+
+**Speicher freigeben / deinstallieren (ab 0.24):** *Einstellungen → 🧹 Speicher freigeben*. Du wählst aus, was weg
+soll: KI-Modelle und Zwischenspeicher, Ollama komplett (Programm + alle Modelle), deine Daten, oder Yvara AI selbst.
+Die App zeigt vorher, wie viel Platz frei wird, und will zur Bestätigung „LÖSCHEN“. Danach beendet sie sich.
+Python, ffmpeg, Deno und Homebrew bleiben installiert.
 
 Alles liegt lokal im Ordner `data/`:
 - `data/teams/<team>/coach.db`: Matches, Runden, Comms, Reviews, Profile, Gedächtnis, Chats, Clips, Ratings

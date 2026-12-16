@@ -41,6 +41,7 @@
       <div id="brainBadge" class="badge brain-bad hidden" title="Klicken für Einstellungen"></div>
       <div id="discordBadge" class="badge brain-bad hidden"></div>
       <div class="grow"></div>
+      <button class="ghost small" id="listenBtn" type="button" title="Mikrofon und Comms-Mithören. Aus = Mikrofon ist zu. An geht es von selbst, wenn Yvara AI im Discord-Voice ist.">🎙️ Mikro aus</button>
       <label class="toggle"><input type="checkbox" id="speakToggle" checked> 🔊 Vorlesen</label>
       <label class="toggle hidden" id="webToggleWrap"><input type="checkbox" id="webToggle"> 🌐 Recherche</label>
       <button class="small call-btn" id="callBtn" type="button" title="Mit Yvara AI reden – ohne Discord, über Mikrofon und Lautsprecher">📞 Call</button>
@@ -391,6 +392,8 @@
       <label class="lbl">Spracherkennung (wirkt nach Neustart)</label>
       <select id="sStt"><option value="parakeet">Parakeet v3 – CPU/OpenVINO, spart Grafikspeicher (Standard)</option><option value="whisper">Whisper – Grafikkarte, sehr genau</option></select>
       <label class="lbl">Bildanalyse alle … Sekunden</label><input id="sVision" type="number" min="5">
+      <label class="lbl">Mikrofon und Comms-Mithören (Datenschutz)</label>
+      <select id="sListen"><option value="auto">Nur wenn nötig: im Discord-Voice oder mit 🎙️ oben eingeschaltet (empfohlen)</option><option value="always">Immer, solange Yvara AI läuft</option><option value="off">Nie</option></select>
       <label class="lbl">Push-to-Talk-Taste (leer = Wake-Word)</label><input id="sPtt" placeholder="z. B. f8">
       <label class="toggle"><input type="checkbox" id="sCallouts"> Live-Calls aktiv</label>
       <label class="toggle hidden" id="sWebWrap"><input type="checkbox" id="sWeb"> Online-Recherche standardmäßig an</label>
@@ -398,6 +401,17 @@
       <label class="lbl">Updates</label>
       <div id="updInfo" class="hint">–</div>
       <div class="row"><button class="ghost small" id="updCheck">Nach Updates suchen</button><button class="small hidden" id="updApply">Jetzt updaten</button></div>
+      <details class="cleanbox"><summary>🧹 Speicher freigeben / Yvara AI deinstallieren</summary>
+        <p class="hint">Ollama läuft nur, solange Yvara AI offen ist. Wenn du Yvara AI gerade nicht brauchst, kannst du hier alles löschen, was Platz belegt. Danach beendet sich Yvara AI.</p>
+        <label class="toggle"><input type="checkbox" class="clPart" value="caches" checked> KI-Modelle und Zwischenspeicher (Stimmen, Spracherkennung, Lern-Videos, Logs) <b id="clSize-caches" class="hint"></b></label>
+        <label class="toggle"><input type="checkbox" class="clPart" value="ollama" checked> Ollama komplett deinstallieren (Programm + alle KI-Modelle darin) <b id="clSize-ollama" class="hint"></b></label>
+        <label class="toggle"><input type="checkbox" class="clPart" value="data"> Meine Daten (Teams, Gedächtnis, Statistiken, Bibliothek, eigene Stimmen) <b id="clSize-data" class="hint"></b></label>
+        <label class="toggle"><input type="checkbox" class="clPart" value="app"> Yvara AI selbst deinstallieren (Programmordner, Python-Umgebung, Verknüpfungen – inkl. allem oben) <b id="clSize-app" class="hint"></b></label>
+        <p class="hint">Python, ffmpeg, Deno und Homebrew bleiben installiert, weil andere Programme sie auch nutzen können.</p>
+        <label class="lbl">Zur Bestätigung <b>LÖSCHEN</b> eintippen</label><input id="clConfirm" placeholder="LÖSCHEN" autocomplete="off">
+        <div class="row"><button class="ghost small" id="clScan" type="button">Größe berechnen</button><button class="danger small" id="clRun" type="button">🗑️ Jetzt löschen</button></div>
+        <div id="clInfo" class="hint"></div>
+      </details>
     </div>
 
     <div class="tab hidden" id="tab-sync">

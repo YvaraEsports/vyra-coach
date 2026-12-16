@@ -478,7 +478,7 @@ $("#saveSettings").onclick = async () => {
     "audio.push_to_talk_key": $("#sPtt").value, "callouts.enabled": $("#sCallouts").checked, "web.research": $("#sWeb").checked,
     "llm.provider": $("#sProvider").value, "llm.local_model": $("#sLocalModel").value, "llm.base_url": $("#sBaseUrl").value,
     "llm.local_vision": $("#sLocalVision").checked, "performance.gaming_mode": $("#sGaming").value,
-    "performance.game_model": $("#sGameModel").value, "discord.follow_user": $("#sFollow").value } }), "Einstellungen gespeichert", "Speichern fehlgeschlagen");
+    "performance.game_model": $("#sGameModel").value, "discord.follow_user": $("#sFollow").value, "audio.listen": $("#sListen").value } }), "Einstellungen gespeichert", "Speichern fehlgeschlagen");
   await refresh(true);
 };
 // --- Stimmen -------------------------------------------------------------
@@ -668,6 +668,7 @@ async function refresh(full = false) {
   $("#discordBadge").classList.toggle("hidden", !state.discord_error);
   $("#discordBadge").textContent = state.discord_error ? `🎧 ${state.discord_error}` : "";
   $("#discordBadge").title = state.discord_error || "";
+  listenUi(state.listen);
   if (document.activeElement !== $("#cMode")) $("#cMode").value = state.coaching_mode || "talk";
   $("#teachBox").classList.toggle("hidden", state.coaching_mode !== "teach");
   const ls = state.lesson;
@@ -693,6 +694,7 @@ async function refresh(full = false) {
     $("#sCallouts").checked = !!s["callouts.enabled"]; $("#sWeb").checked = !!s["web.research"]; $("#webToggle").checked = !!s["web.research"];
     $("#sProvider").value = s["llm.provider"] || "ollama"; $("#sLocalModel").value = s["llm.local_model"] || "";
     $("#sBaseUrl").value = s["llm.base_url"] || ""; $("#sLocalVision").checked = s["llm.local_vision"] !== false;
+    $("#sListen").value = s["audio.listen"] || "auto";
     $("#sGaming").value = s["performance.gaming_mode"] || "auto"; $("#sGameModel").value = s["performance.game_model"] || ""; $("#sFollow").value = s["discord.follow_user"] || "";
     loadSessions();
   }
@@ -981,6 +983,51 @@ setInterval(() => { if (!$("#tab-console").classList.contains("hidden")) loadLog
 setInterval(homeUpdate, 1500);
 $("#chatOpen").onclick = () => { $("#chatDock").classList.toggle("hidden"); if (!$("#chatDock").classList.contains("hidden")) $("#input").focus(); };
 $("#chatClose").onclick = () => $("#chatDock").classList.add("hidden");
+// --- Datenschutz: Mikrofon nur bei Bedarf ---------------------------------
+function listenUi(l) {
+  const b = $("#listenBtn");
+  if (!l || !l.available) { b.classList.add("hidden"); return; }
+  b.classList.remove("hidden");
+  b.textContent = l.active ? "🎙️ Mikro an" : "🎙️ Mikro aus";
+  b.classList.toggle("ghost", !l.active);
+  b.title = l.mode === "off" ? "Mikrofon ist in den Einstellungen ganz ausgeschaltet." :
+    l.mode === "always" ? "Mikrofon ist immer an (Einstellungen)." :
+    l.active ? (l.discord_voice && !l.manual ? "An, weil Yvara AI im Discord-Voice ist. Geht aus, sobald sie den Channel verlässt." : "An. Klicken zum Ausschalten.") :
+    "Aus – das Mikrofon ist zu. Klicken zum Einschalten. Im Discord-Voice geht es von selbst an.";
+}
+$("#listenBtn").onclick = async () => {
+  const l = (state && state.listen) || {};
+  if (l.mode && l.mode !== "auto") { toast("Mikrofon-Einstellung steht nicht auf „Nur wenn nötig“ – siehe Einstellungen", false); return; }
+  const r = await api("/api/listen", { method: "POST", body: { on: !l.manual } });
+  if (failed(r)) { toast("Mikrofon umschalten fehlgeschlagen", false); return; }
+  state.listen = r.listen; listenUi(r.listen);
+  toast(r.listen.active ? "Mikrofon an" : "Mikrofon aus");
+};
+
+// --- Speicher freigeben / deinstallieren ----------------------------------
+async function cleanupScan() {
+  $("#clInfo").textContent = "Berechne …";
+  const r = await api("/api/cleanup");
+  if (failed(r)) { $("#clInfo").textContent = r.error || "Nicht möglich"; return; }
+  for (const k of ["caches", "ollama", "data", "app"]) { const el = $("#clSize-" + k); if (el && r[k]) el.textContent = `(${r[k].size})`; }
+  $("#clInfo").textContent = r.ollama && !r.ollama.installed ? "Ollama ist nicht installiert." : "";
+}
+$("#clScan").onclick = cleanupScan;
+document.querySelector(".cleanbox").addEventListener("toggle", (e) => { if (e.target.open) cleanupScan(); });
+$("#clRun").onclick = async () => {
+  const parts = [...document.querySelectorAll(".clPart:checked")].map((c) => c.value);
+  if (!parts.length) { toast("Nichts ausgewählt", false); return; }
+  if ($("#clConfirm").value.trim().toUpperCase() !== "LÖSCHEN") { toast("Bitte zur Bestätigung LÖSCHEN eintippen", false, $("#clConfirm")); return; }
+  $("#clRun").disabled = true;
+  $("#clInfo").textContent = "Lösche … (Ollama deinstallieren kann eine Minute dauern)";
+  const r = await api("/api/cleanup", { method: "POST", body: { parts, confirm: $("#clConfirm").value } });
+  if (failed(r) && !r.freed) { $("#clRun").disabled = false; $("#clInfo").textContent = r.error || "Fehlgeschlagen"; toast("Löschen fehlgeschlagen", false); return; }
+  $("#clInfo").textContent = `Fertig: ${r.freed} freigegeben.` + (r.errors && r.errors.length ? ` Nicht löschbar: ${r.errors.join(" · ")}` : "") +
+    (parts.includes("app") ? " Yvara AI wird jetzt beendet und der Programmordner gelöscht." : " Yvara AI wird jetzt beendet.");
+  toast(`${r.freed} freigegeben – Yvara AI wird beendet`);
+  setTimeout(() => { try { window.close(); } catch (e) {} if (window.pywebview && window.pywebview.api && window.pywebview.api.close) window.pywebview.api.close(); }, 4000);
+};
+
 $("#quitBtn").onclick = async () => {
   toast("Yvara AI wird komplett beendet …");
   try { await api("/api/quit", { method: "POST", body: {} }); } catch (e) {}

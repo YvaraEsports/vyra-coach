@@ -460,3 +460,25 @@ def test_discord_admin_check():
     assert all(is_coach_admin(cfg, m) for m in (owner, mod, coachrole))
     assert not is_coach_admin(cfg, guest) and not is_coach_admin(cfg, None)
     assert {"coach update", "coach say", "learn video"} <= ADMIN_COMMANDS
+
+
+def test_listen_toggle_and_cleanup_needs_confirmation(tmp_path, monkeypatch):
+    coach = _coach(tmp_path, monkeypatch)
+    ui = WebUI(coach.cfg, coach, FakeTTS())
+    shut, ran = [], []
+    monkeypatch.setattr(ui, "begin_shutdown", lambda: shut.append(1))
+    monkeypatch.setattr("coach.cleanup.run", lambda parts: ran.append(parts) or {"ok": True, "freed": "1 GB", "errors": [],
+                                                                             "quit": False, "freed_bytes": 1})
+
+    async def go():
+        async with TestClient(TestServer(ui.app)) as c:
+            st = await (await c.get("/api/state")).json()
+            assert st["listen"]["mode"] == "auto" and not st["listen"]["active"]
+            r = await (await c.post("/api/listen", json={"on": True})).json()
+            assert r["listen"]["manual"] is True
+            assert (await c.post("/api/cleanup", json={"parts": ["caches"], "confirm": "ja"})).status == 400
+            assert ran == [] and shut == []
+            r = await (await c.post("/api/cleanup", json={"parts": ["caches", "ollama"], "confirm": "löschen"})).json()
+            assert r["quit"] and ran == [["caches", "ollama"]] and shut == [1]
+
+    asyncio.run(go())

@@ -23,7 +23,8 @@ def _cfg(**llm):
 
 @pytest.fixture(autouse=True)
 def _reset(monkeypatch):
-    for k, v in {"_enabled": False, "_stop_on_exit": True, "_proc": None, "_job": None, "_lock": None, "_last_try": 0.0}.items():
+    for k, v in {"_enabled": False, "_stop_on_exit": True, "_proc": None, "_job": None, "_lock": None, "_last_try": 0.0,
+                 "_stop_any": False, "_foreign_seen": False}.items():
         monkeypatch.setattr(svc, k, v)
     monkeypatch.setattr(svc, "install_signal_handlers", lambda: None)
     yield
@@ -96,7 +97,7 @@ def test_foreign_ollama_is_left_alone(monkeypatch, fake_ollama):
                 break
             time.sleep(0.1)
         monkeypatch.setattr(svc, "find_ollama", lambda: pytest.fail("darf nicht starten"))
-        svc.configure(_cfg())
+        svc.configure(_cfg(ollama_stop_any_on_exit=False))
         assert asyncio.run(svc.ensure_running(url))
         assert not svc.started_by_us()
         svc.stop()
@@ -125,3 +126,47 @@ def test_missing_ollama_is_reported(monkeypatch, caplog):
     svc.configure(_cfg())
     assert not asyncio.run(svc.ensure_running(f"http://127.0.0.1:{_free_port()}/v1", wait_s=1))
     assert "nicht installiert" in caplog.text
+
+
+def test_foreign_ollama_is_stopped_on_exit_by_default(monkeypatch):
+    """Standard: Ollama lief schon (Autostart/Ollama-App) -> beim Beenden von Yvara AI trotzdem stoppen."""
+    killed = []
+    monkeypatch.setattr(svc, "kill_all_ollama", lambda: killed.append(1))
+    monkeypatch.setattr(svc, "block_autostart", lambda: [])
+
+    async def up(*a, **k):
+        return True
+
+    monkeypatch.setattr(svc, "is_running", up)
+    svc.configure(_cfg())
+    assert asyncio.run(svc.ensure_running("http://127.0.0.1:11434/v1"))
+    svc.stop()
+    svc.stop()
+    assert killed == [1]
+
+
+def test_no_kill_when_ollama_never_seen(monkeypatch):
+    killed = []
+    monkeypatch.setattr(svc, "kill_all_ollama", lambda: killed.append(1))
+    monkeypatch.setattr(svc, "block_autostart", lambda: [])
+    svc.configure(_cfg())
+    svc.stop()
+    assert killed == []
+
+
+def test_block_autostart_runs_on_configure(monkeypatch):
+    calls = []
+    monkeypatch.setattr(svc, "block_autostart", lambda: calls.append(1) or ["x"])
+    svc.configure(_cfg(ollama_block_autostart=False))
+    assert calls == []
+    svc.configure(_cfg())
+    assert calls == [1]
+
+
+def test_windows_startup_entries(monkeypatch, tmp_path):
+    d = tmp_path / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup"
+    d.mkdir(parents=True)
+    (d / "Ollama.lnk").write_text("x")
+    (d / "Discord.lnk").write_text("x")
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    assert [p.name for p in svc.windows_startup_entries()] == ["Ollama.lnk"]
