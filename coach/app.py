@@ -108,6 +108,11 @@ async def run(cfg, use_discord: bool = True, use_vision: bool = True, use_audio:
     from .study.autolearn import AutoLearner
 
     coach.autolearn = AutoLearner(cfg, coach.llm, coach.library, coach.studier, coach)
+    from .knowledge_sync import KnowledgeSync
+
+    coach.knowledge_sync = KnowledgeSync(
+        cfg, lambda: coach.library, lambda: coach.studier.source_id if coach.studier.active else None)
+    await coach.knowledge_sync.start()  # wartet nur, wenn der Abgleich eingeschaltet ist
     from .caster import Caster
 
     coach.caster = Caster(cfg, coach, tts, voice)

@@ -232,6 +232,13 @@ sync:
   monitor: 1
   port: 9100
 
+# Wissens-Abgleich: zwei Geräte tauschen per Knopf, was sie gelernt haben. Am einfachsten in der App unter 🔗 Sync.
+knowledge_sync:
+  enabled: false            # true = das andere Gerät darf sich (mit Kopplungs-Code) verbinden
+  host: ""                  # Adresse des anderen Geräts, z. B. 192.168.178.40
+  code: ""                  # 6-stelliger Kopplungs-Code des anderen Geräts
+  port: 9101                # auf beiden Geräten gleich
+
 privacy:
   # Alles bleibt auf deinem PC. Nichts von Gedächtnis, Dateien, Stimmen oder Bildern geht ins Internet.
   allow_cloud_ai: false     # true = Claude-API erlaubt (Texte/Bilder gehen dann an Anthropic)

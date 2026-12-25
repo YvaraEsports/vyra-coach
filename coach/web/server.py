@@ -191,6 +191,9 @@ class WebUI:
         r.add_get("/overlay", self.overlay)
         r.add_get("/api/sync", self.sync_state)
         r.add_post("/api/sync", self.sync_set)
+        r.add_get("/api/knowledge", self.knowledge_state)
+        r.add_post("/api/knowledge", self.knowledge_set)
+        r.add_post("/api/knowledge/sync", self.knowledge_sync)
         r.add_get("/api/caster", self.caster_state)
         r.add_post("/api/caster", self.caster_set)
         r.add_get("/api/caster/feed", self.caster_feed)
@@ -554,6 +557,36 @@ class WebUI:
 
             asyncio.get_running_loop().call_later(1.0, updater.restart_now)
         return web.json_response({"ok": True, "restart": bool(d.get("restart"))})
+
+    # -------------------------------------------------- Wissens-Abgleich
+    def _ksync(self):
+        ks = getattr(self.coach, "knowledge_sync", None)
+        if ks is None:
+            raise web.HTTPServiceUnavailable(text="Wissens-Abgleich ist nicht verfügbar")
+        return ks
+
+    async def knowledge_state(self, _req):
+        return web.json_response({**self._ksync().status(), "ip": lan_ip()})
+
+    async def knowledge_set(self, req):
+        from ..knowledge_sync import SyncError
+
+        d = await req.json()
+        try:
+            await self._ksync().configure(
+                enabled=bool(d["enabled"]) if "enabled" in d else None,
+                host=str(d["host"]) if "host" in d else None, code=str(d["code"]) if "code" in d else None)
+        except SyncError as e:
+            return web.json_response({"ok": False, "error": str(e)}, status=400)
+        return web.json_response({"ok": True, **self._ksync().status()})
+
+    async def knowledge_sync(self, _req):
+        from ..knowledge_sync import SyncError
+
+        try:
+            return web.json_response({"ok": True, **await self._ksync().sync()})
+        except SyncError as e:
+            return web.json_response({"ok": False, "error": str(e)}, status=409)
 
     # ------------------------------------------------------------ Caster
     CASTER_KEYS = {"lang": str, "style": str, "voice": str, "output": str, "source": str, "twitch_channel": str,

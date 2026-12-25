@@ -454,7 +454,7 @@ Tipp: In CoD unter Grafik „VRAM-Skalierungsziel“ auf 70–80 % stellen, dami
   Server-Besitzer, wer „Server verwalten“ darf, die Rolle **Coach-Admin** (`discord.admin_role`) oder `discord.follow_user`.
   Alle anderen Befehle bleiben fürs Team offen. Nur Coach-Admins können über Discord Dinge im Gedächtnis speichern.
 - **Lern-Modus:** nur YouTube-/Twitch-Links; lokale Videodateien nur über die App, nicht über Discord.
-- **Sync:** nach 5 falschen Kopplungs-Codes wird die Adresse 15 Minuten gesperrt.
+- **Sync und Wissens-Abgleich:** nach 5 falschen Kopplungs-Codes wird die Adresse 15 Minuten gesperrt.
 
 ## Smalltalk und Stimmen per Sprachbefehl
 
@@ -492,6 +492,21 @@ Yvara AI kann statt Coach auch **Caster** sein: Sie kommentiert Liga-Matches, Tu
 - **MacBook als Caster:** Mit `./install_mac.sh` installieren, danach `./start_caster_mac.command` starten. Die ausführliche Anleitung für das Setup mit zwei Geräten liegt im Projektordner.
 
 **Coach über Twitch zuschauen lassen** (z. B. wenn Yvara AI auf dem Laptop läuft): In Discord `/coach watch kanal:<twitch-name>` eingeben oder „Yvara AI, schau bei Twitch von <name> zu“ sagen. Beenden geht mit `/coach unwatch`. Ein Discord-Bot kann Bildschirmübertragungen in Discord nicht sehen, deshalb läuft das über Twitch.
+
+## 🔄 Gelerntes Wissen abgleichen (ab 0.25)
+
+MacBook und PC lernen jeweils für sich. Mit **🔄 Wissen abgleichen** (unter *Lernen* und *🔗 Sync*) tauschen sie das Gelernte
+in beide Richtungen: Taktiken, Lektionen, Playbooks, Callouts, Spieler-Beobachtungen und Lernverlauf.
+
+1. Auf **beiden** Geräten Yvara AI öffnen, zu *🔗 Sync → Gelerntes Wissen abgleichen* gehen und den Abgleich erlauben.
+   Fragt die Windows-Firewall oder der Mac nach dem lokalen Netzwerk: erlauben.
+2. Auf **einem** Gerät Adresse und Kopplungs-Code des anderen eintragen und auf den Knopf drücken.
+3. Danach kennen sich beide, ab dann reicht der Knopf auf einem der Geräte.
+
+- Es geht nichts verloren und nichts wird doppelt. Was du mit ✕ löschst, verschwindet beim Abgleich auch auf dem anderen Gerät.
+- Haben beide ein Playbook für denselben Modus, gilt das aus mehr Lektionen. Neue Lektionen fließen beim nächsten Lernen ein.
+- Videos, die ein Gerät schon geschaut hat, schaut das andere nicht nochmal. Das gerade laufende Video kommt beim nächsten Abgleich mit.
+- Nur im Heimnetz und mit Code. Chats, Gedächtnis, Matches, Einstellungen, Tokens und Stimmen werden nicht übertragen.
 
 ## 🔗 Sync, Trash Talk und Selbsterklärung (ab 0.17)
 

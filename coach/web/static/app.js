@@ -1306,6 +1306,60 @@ $("#syncSave").onclick = async () => {
 document.querySelector('.tabs button[data-tab="sync"]').addEventListener("click", () => loadSync(true));
 setInterval(() => { if (!$("#tab-sync").classList.contains("hidden")) loadSync(false); }, 2000);
 
+// --- Wissens-Abgleich (Gelerntes zwischen zwei Geräten tauschen) --------------
+let ks = {}, ksRunning = false;
+const tabOpen = (t) => !$(`#tab-${t}`).classList.contains("hidden");
+function ksCount(s) {
+  const parts = [[s.lessons, "Lektion", "Lektionen"], [s.ideas, "eigene Taktik", "eigene Taktiken"], [s.playbooks, "Playbook", "Playbooks"],
+    [s.callouts, "Callout", "Callouts"], [s.player_notes, "Spieler-Beobachtung", "Spieler-Beobachtungen"], [s.sources, "Video im Verlauf", "Videos im Verlauf"]]
+    .filter(([n]) => n > 0).map(([n, one, many]) => `${n} ${n === 1 ? one : many}`);
+  if (s.deleted > 0) parts.push(`${s.deleted} gelöscht`);
+  return parts.join(", ") || "nichts Neues";
+}
+async function loadKnowledge(fill = false) {
+  const d = await api("/api/knowledge");
+  if (failed(d)) return;
+  ks = d;
+  $("#ksOn").checked = d.enabled;
+  $("#ksBox").classList.toggle("hidden", !d.enabled);
+  $("#ksIp").textContent = d.ip || "–"; $("#ksCode").textContent = d.code || "–";
+  $("#ksState").textContent = d.error || (d.listening ? "✓ bereit" : "aus");
+  $("#ksState").className = "pill " + (d.error ? "bad" : d.listening ? "ok" : "");
+  for (const [sel, v] of [["#ksHost", d.host], ["#ksPair", d.peer_code]])
+    if (fill || (!$(sel).value && document.activeElement !== $(sel))) $(sel).value = v || "";
+  if (ksRunning) return;
+  const when = d.last_ts ? new Date(d.last_ts * 1000).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
+  document.querySelectorAll(".ksInfo").forEach((x) => x.textContent = when ? `Zuletzt abgeglichen: ${when}` : "Noch nie abgeglichen");
+}
+$("#ksOn").onchange = async () => {
+  const on = $("#ksOn").checked;
+  await act(null, api("/api/knowledge", { method: "POST", body: { enabled: on } }), on ? "Abgleich eingeschaltet" : "Abgleich ausgeschaltet", "Ging nicht");
+  loadKnowledge(true);
+};
+document.querySelectorAll(".ksBtn").forEach((b) => b.onclick = async () => {
+  if (ksRunning) return;
+  if (tabOpen("sync")) {
+    const r = await api("/api/knowledge", { method: "POST", body: { host: $("#ksHost").value, code: $("#ksPair").value } });
+    if (failed(r)) return toast(r.error || "Ging nicht", false, b);
+    ks = { ...ks, ...r };
+  }
+  if (!ks.paired) {
+    toast("Erst Adresse und Code des anderen Geräts eintragen", false, b);
+    if (!tabOpen("sync")) document.querySelector('.tabs button[data-tab="sync"]').click();
+    return;
+  }
+  ksRunning = true;
+  document.querySelectorAll(".ksInfo").forEach((x) => x.textContent = "Gleicht ab …");
+  const r = await act(b, api("/api/knowledge/sync", { method: "POST", body: {} }), "Wissen abgeglichen", "Abgleich fehlgeschlagen");
+  ksRunning = false;
+  if (failed(r)) notice("Abgleich fehlgeschlagen", r.error || "", "err");
+  else notice("Wissen abgeglichen", `Neu auf diesem Gerät: ${ksCount(r.got || {})}. Neu auf dem anderen: ${ksCount(r.sent || {})}.`);
+  loadKnowledge(true);
+  if (tabOpen("study")) loadLibrary();
+});
+for (const t of ["sync", "study"]) document.querySelector(`.tabs button[data-tab="${t}"]`).addEventListener("click", () => loadKnowledge(true));
+setInterval(() => { if (tabOpen("sync")) loadKnowledge(); }, 3000);
+
 
 // ---------------------------------------------------------------- Fenster zu = Yvara AI beenden
 // Jedes App-Fenster meldet sich an; beim Schließen meldet es sich per sendBeacon ab. Ist danach kein

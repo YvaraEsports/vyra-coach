@@ -203,6 +203,7 @@
       <label class="lbl">Lernverlauf – was Yvara AI geschaut und gelernt hat</label>
       <ul id="lpHistory" class="hist"></ul>
       <p class="hint">Der Verlauf liegt in <code>data/library</code> und bleibt bei Updates erhalten.</p>
+      <div class="row"><button type="button" class="ksBtn">🔄 Wissen abgleichen</button><span class="hint ksInfo"></span></div>
       <hr style="border-color:var(--line);margin:16px 0">
       <div class="explain">
         <b>Welche Lern-Art soll ich nehmen?</b>
@@ -437,6 +438,17 @@
         <label class="lbl">Bildschirm</label><input id="syncMon" type="number" min="1" max="6" value="1">
       </div>
       <div class="row"><button type="button" id="syncSave">Speichern & Yvara AI neu starten</button><span class="hint" id="syncInfo"></span></div>
+      <hr style="border-color:var(--line);margin:22px 0">
+      <h3 class="sec">🔄 Gelerntes Wissen abgleichen</h3>
+      <p class="hint">Jedes Gerät lernt für sich. Der Abgleich tauscht Taktiken, Lektionen, Playbooks, Callouts, Spieler-Beobachtungen und den Lernverlauf in beide Richtungen, danach wissen beide dasselbe. Chats, Gedächtnis, Einstellungen und Stimmen bleiben auf dem jeweiligen Gerät. Yvara AI muss auf beiden Geräten offen sein.</p>
+      <label class="toggle"><input type="checkbox" id="ksOn"> Abgleich auf diesem Gerät erlauben (nur im Heimnetz, nur mit Code)</label>
+      <div id="ksBox" class="hidden">
+        <div class="row"><span class="pill">Adresse dieses Geräts: <b id="ksIp">–</b></span><span class="pill">Kopplungs-Code: <b id="ksCode">–</b></span><span class="pill" id="ksState">–</span></div>
+        <p class="hint">Einmal koppeln: Schalte den Abgleich auf beiden Geräten ein und trag auf <b>einem</b> davon Adresse und Code des anderen ein. Nach dem ersten Abgleich kennen sich beide.</p>
+        <label class="lbl">Adresse des anderen Geräts</label><input id="ksHost" placeholder="z. B. 192.168.178.40">
+        <label class="lbl">Kopplungs-Code des anderen Geräts</label><input id="ksPair" placeholder="123456" maxlength="6" inputmode="numeric">
+        <div class="row"><button type="button" class="ksBtn">🔄 Wissen abgleichen</button><span class="hint ksInfo"></span></div>
+      </div>
     </div>
 
     <div class="tab hidden" id="tab-console">
