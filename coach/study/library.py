@@ -4,6 +4,7 @@ für alle Teams gilt. Aus vielen Einzel-Lektionen entstehen pro Modus "Playbooks
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import sqlite3
 import time
@@ -40,7 +41,19 @@ CREATE TABLE IF NOT EXISTS player_notes (
 CREATE TABLE IF NOT EXISTS playbooks (
   mode TEXT PRIMARY KEY, ts REAL, data TEXT, lessons_used INTEGER
 );
+CREATE TABLE IF NOT EXISTS deleted (
+  kind TEXT, key TEXT, ts REAL, PRIMARY KEY (kind, key)
+);
 """
+
+
+def lesson_key(ts: float | None, lesson: str) -> str:
+    """Geräteübergreifende Kennung einer Lektion (die id ist auf jedem Gerät anders)."""
+    return hashlib.sha1(f"{float(ts or 0)!r}|{lesson}".encode("utf-8")).hexdigest()
+
+
+def callout_key(map_name: str, name: str) -> str:
+    return f"{map_name}|{name.lower()}"
 
 
 class Library:
@@ -134,7 +147,14 @@ class Library:
             return self.conn.execute("SELECT COUNT(*) FROM lessons WHERE mode=?", (mode,)).fetchone()[0]
         return self.conn.execute("SELECT COUNT(*) FROM lessons").fetchone()[0]
 
+    def _mark_deleted(self, kind: str, key: str) -> None:
+        """Merken, was bewusst gelöscht wurde – sonst käme es beim Wissens-Abgleich vom anderen Gerät zurück."""
+        self._exec("INSERT OR REPLACE INTO deleted (kind, key, ts) VALUES (?,?,?)", (kind, key, time.time()))
+
     def delete_lesson(self, lid: int) -> None:
+        row = self.conn.execute("SELECT ts, lesson FROM lessons WHERE id=?", (lid,)).fetchone()
+        if row:
+            self._mark_deleted("lesson", lesson_key(row["ts"], row["lesson"]))
         self._exec("DELETE FROM lessons WHERE id=?", (lid,))
 
     def relevant(self, mode: str, map_name: str = "", query: str = "", limit: int = 12) -> list[dict]:
@@ -267,6 +287,9 @@ class Library:
         return [r["map"] for r in self._rows("SELECT DISTINCT map FROM callouts ORDER BY map")]
 
     def delete_callout(self, cid: int) -> None:
+        row = self.conn.execute("SELECT map, name FROM callouts WHERE id=?", (cid,)).fetchone()
+        if row:
+            self._mark_deleted("callout", callout_key(row["map"], row["name"]))
         self._exec("DELETE FROM callouts WHERE id=?", (cid,))
 
     # ------------------------------------------------- Spieler-Beobachtungen

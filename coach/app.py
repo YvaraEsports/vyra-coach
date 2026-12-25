@@ -108,6 +108,11 @@ async def run(cfg, use_discord: bool = True, use_vision: bool = True, use_audio:
     from .study.autolearn import AutoLearner
 
     coach.autolearn = AutoLearner(cfg, coach.llm, coach.library, coach.studier, coach)
+    from .knowledge_sync import KnowledgeSync
+
+    coach.knowledge_sync = KnowledgeSync(
+        cfg, lambda: coach.library, lambda: coach.studier.source_id if coach.studier.active else None)
+    await coach.knowledge_sync.start()  # wartet nur, wenn der Abgleich eingeschaltet ist
     from .caster import Caster
 
     coach.caster = Caster(cfg, coach, tts, voice)
@@ -181,7 +186,17 @@ async def run(cfg, use_discord: bool = True, use_vision: bool = True, use_audio:
         except Exception as e:
             log.warning("Hintergrund-Lernen nicht gestartet: %s", e)
 
-    tasks = [asyncio.create_task(voice.run()), asyncio.create_task(utter_worker()),
+    coach.audio_in = audio_in
+    coach.listen_manual = False  # „🎙️ Zuhören“ in der App
+
+    async def listen_control() -> None:
+        """Datenschutz: Mikrofon + Comms-Mithören nur, wenn sie gebraucht werden (siehe audio.listen)."""
+        while True:
+            if audio_in:
+                audio_in.set_active(listen_wanted(cfg, coach))
+            await asyncio.sleep(1.0)
+
+    tasks = [asyncio.create_task(voice.run()), asyncio.create_task(listen_control()), asyncio.create_task(utter_worker()),
              asyncio.create_task(keep_model_warm()), asyncio.create_task(warm_voice()),
              asyncio.create_task(autostart_learning())]
     tasks.append(asyncio.create_task(gaming.run()))
@@ -237,6 +252,29 @@ async def run(cfg, use_discord: bool = True, use_vision: bool = True, use_audio:
         for t in tasks:
             t.cancel()
         ollama_service.stop()  # nur falls Yvara AI Ollama selbst gestartet hat
+
+
+def in_discord_voice(coach) -> bool:
+    bot = getattr(coach, "bot", None)
+    if bot is None:
+        return False
+    try:
+        return any(v.is_connected() for v in bot.voice_clients)
+    except Exception:
+        return False
+
+
+def listen_wanted(cfg, coach) -> bool:
+    """Soll Yvara AI gerade Mikrofon/Comms hören?
+    audio.listen: auto   = nur wenn sie im Discord-Voice ist oder du in der App „Zuhören“ eingeschaltet hast (Standard)
+                  always = immer (altes Verhalten)
+                  off    = nie"""
+    mode = str(cfg.get_path("audio.listen", "auto") or "auto").lower()
+    if mode in ("off", "false", "aus"):
+        return False
+    if mode in ("always", "on", "true", "immer"):
+        return True
+    return bool(getattr(coach, "listen_manual", False)) or in_discord_voice(coach)
 
 
 async def start_discord(bot, token: str, cfg, coach) -> bool:

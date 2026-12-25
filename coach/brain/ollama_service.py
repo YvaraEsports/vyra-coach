@@ -4,11 +4,14 @@ Läuft beim Start von Yvara AI noch kein Ollama, startet Yvara AI selbst „olla
 Tray-Symbol). Beim Beenden von Yvara AI wird genau dieser Prozess wieder gestoppt – samt der Modell-Prozesse
 darunter, damit nichts im Hintergrund Grafikspeicher oder CPU belegt, während du zockst.
 
-Lief Ollama schon vorher (eigene Ollama-App, Autostart, „brew services“ …), fasst Yvara AI es nicht an.
+Zusätzlich (Standard): Der Ollama-Autostart von Windows/macOS wird abgeschaltet, und beim Beenden von Yvara AI
+wird auch ein Ollama gestoppt, das schon vorher lief. So läuft Ollama nur noch, solange Yvara AI offen ist.
 
 Einstellungen (config.yaml):
-  llm.ollama_autostart: true      # Ollama bei Bedarf selbst starten
-  llm.ollama_stop_on_exit: true   # beim Beenden wieder stoppen (nur wenn Yvara AI es gestartet hat)
+  llm.ollama_autostart: true          # Ollama bei Bedarf selbst starten
+  llm.ollama_stop_on_exit: true       # beim Beenden wieder stoppen (wenn Yvara AI es gestartet hat)
+  llm.ollama_stop_any_on_exit: true   # beim Beenden auch ein fremd gestartetes Ollama stoppen
+  llm.ollama_block_autostart: true    # Ollama-Autostart (Windows-Autostart, macOS-Anmeldeobjekt, brew services) aus
 """
 from __future__ import annotations
 
@@ -32,6 +35,8 @@ _LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1", "0.0.0.0", ""}
 
 _enabled = False          # nur app.run schaltet das ein (Tests & Hilfsbefehle starten nie Ollama)
 _stop_on_exit = True
+_stop_any = False
+_foreign_seen = False     # lief beim Start schon ein Ollama, das wir nicht gestartet haben?
 _proc: subprocess.Popen | None = None
 _job = None               # Windows: Job-Objekt -> Ollama stirbt mit Yvara AI, auch bei hartem Beenden
 _lock: asyncio.Lock | None = None
@@ -41,9 +46,20 @@ _stop_lock = threading.Lock()
 
 def configure(cfg) -> None:
     """Von app.run aufgerufen: Autostart für diese Sitzung erlauben (Standard: an)."""
-    global _enabled, _stop_on_exit
+    global _enabled, _stop_on_exit, _stop_any
     _enabled = bool(cfg.get_path("llm.ollama_autostart", True))
     _stop_on_exit = bool(cfg.get_path("llm.ollama_stop_on_exit", True))
+    _stop_any = bool(cfg.get_path("llm.ollama_stop_any_on_exit", True))
+    if _stop_any:
+        atexit.register(stop)
+        install_signal_handlers()
+    if cfg.get_path("llm.ollama_block_autostart", True):
+        try:
+            done = block_autostart()
+            if done:
+                log.info("Ollama-Autostart abgeschaltet: %s", ", ".join(done))
+        except Exception as e:
+            log.debug("Ollama-Autostart nicht abschaltbar: %s", e)
 
 
 def started_by_us() -> bool:
@@ -166,8 +182,10 @@ def _spawn(exe: str, base_url: str) -> subprocess.Popen:
 
 async def ensure_running(base_url: str, wait_s: float = 30.0) -> bool:
     """Läuft Ollama? Wenn nicht (und erlaubt): selbst starten und warten, bis es antwortet. True = erreichbar."""
-    global _proc, _job, _lock, _last_try
+    global _proc, _job, _lock, _last_try, _foreign_seen
     if await is_running(base_url):
+        if not started_by_us():
+            _foreign_seen = True
         return True
     if not _enabled or not is_local(base_url):
         return False
@@ -212,9 +230,12 @@ async def ensure_running(base_url: str, wait_s: float = 30.0) -> bool:
 
 def stop(timeout: float = 5.0) -> None:
     """Von Yvara AI gestartetes Ollama beenden (inkl. Modell-Prozesse). Fremdes Ollama bleibt unberührt."""
-    global _proc, _job
+    global _proc, _job, _foreign_seen
     with _stop_lock:
         proc, _proc = _proc, None
+        if proc is None and _stop_any and _foreign_seen:
+            _foreign_seen = False
+            kill_all_ollama()
         if proc is None or not _stop_on_exit:
             return
         if proc.poll() is None:
@@ -267,3 +288,105 @@ def install_signal_handlers() -> None:
             signal.signal(sig, handler)
         except (ValueError, OSError):
             pass
+
+
+# ------------------------------------------------------------------ Autostart aus / alles beenden
+def _run_quiet(args: list[str], timeout: float = 15.0) -> int:
+    kw: dict = {}
+    if sys.platform == "win32":
+        kw["creationflags"] = 0x08000000
+    try:
+        return subprocess.run(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                              timeout=timeout, **kw).returncode
+    except (OSError, subprocess.SubprocessError):
+        return -1
+
+
+def _mac_uid() -> str:
+    return str(os.getuid()) if hasattr(os, "getuid") else "501"
+
+
+MAC_AGENT_LABELS = ("com.ollama.ollama", "homebrew.mxcl.ollama")
+
+
+def windows_startup_entries() -> list[Path]:
+    """Ollama-Verknüpfungen im Windows-Autostart-Ordner."""
+    out: list[Path] = []
+    appdata = os.environ.get("APPDATA")
+    if appdata:
+        d = Path(appdata) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup"
+        if d.is_dir():
+            out += [p for p in d.iterdir() if "ollama" in p.name.lower()]
+    return out
+
+
+def block_autostart() -> list[str]:
+    """Ollama startet nicht mehr von selbst beim Hochfahren/Anmelden. Ohne Admin-Rechte, ohne Nachfrage.
+    Ollama selbst bleibt installiert – Yvara AI startet es bei Bedarf und beendet es wieder."""
+    done: list[str] = []
+    if sys.platform == "win32":
+        for p in windows_startup_entries():
+            try:
+                p.unlink()
+                done.append(f"Autostart-Verknüpfung {p.name}")
+            except OSError:
+                pass
+        try:
+            import winreg
+
+            key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run", 0,
+                                 winreg.KEY_READ | winreg.KEY_SET_VALUE)
+            try:
+                names, i = [], 0
+                while True:
+                    try:
+                        n, v, _t = winreg.EnumValue(key, i)
+                    except OSError:
+                        break
+                    if "ollama" in f"{n} {v}".lower():
+                        names.append(n)
+                    i += 1
+                for n in names:
+                    winreg.DeleteValue(key, n)
+                    done.append(f"Autostart-Eintrag {n}")
+            finally:
+                winreg.CloseKey(key)
+        except Exception:
+            pass
+    elif sys.platform == "darwin":
+        uid = _mac_uid()
+        plist = Path.home() / "Library" / "LaunchAgents" / "homebrew.mxcl.ollama.plist"
+        if plist.exists() and shutil.which("brew"):
+            _run_quiet(["brew", "services", "stop", "ollama"], 30)
+            done.append("brew services")
+        try:
+            disabled = subprocess.run(["launchctl", "print-disabled", f"gui/{uid}"], capture_output=True, text=True,
+                                      timeout=10).stdout
+        except (OSError, subprocess.SubprocessError):
+            disabled = ""
+        for label in MAC_AGENT_LABELS:
+            if f'"{label}" => disabled' in disabled or f'"{label}" => true' in disabled:
+                continue
+            # „disable“ merkt sich macOS dauerhaft (auch nach Neustart und Ollama-Updates) – ohne die App zu verändern
+            if _run_quiet(["launchctl", "disable", f"gui/{uid}/{label}"]) == 0:
+                done.append(f"Anmeldeobjekt {label}")
+    return done
+
+
+
+def kill_all_ollama() -> None:
+    """Jedes laufende Ollama beenden (Ollama-App, Hintergrunddienst, Modell-Prozesse)."""
+    log.info("Beende Ollama (damit nichts im Hintergrund Akku/Grafikspeicher kostet)")
+    if sys.platform == "win32":
+        for im in ("ollama app.exe", "ollama.exe", "ollama_llama_server.exe", "llama-server.exe"):
+            _run_quiet(["taskkill", "/IM", im, "/T", "/F"])
+    elif sys.platform == "darwin":
+        uid = _mac_uid()
+        for label in MAC_AGENT_LABELS:
+            _run_quiet(["launchctl", "bootout", f"gui/{uid}/{label}"])
+        _run_quiet(["osascript", "-e", 'if application "Ollama" is running then tell application "Ollama" to quit'], 5)
+        _run_quiet(["pkill", "-x", "Ollama"])
+        _run_quiet(["pkill", "-f", "ollama serve"])
+        _run_quiet(["pkill", "-x", "ollama"])
+    else:
+        _run_quiet(["pkill", "-f", "ollama serve"])

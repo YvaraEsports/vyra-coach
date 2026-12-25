@@ -84,6 +84,12 @@ async def run_sender(cfg) -> None:
         sender.start()
     else:
         log.info("Sync: Laptop-Adresse und Kopplungs-Code fehlen noch – in der App eintragen.")
+    if cfg.get_path("knowledge_sync.enabled", False):  # Wissen dieses PCs bleibt per Knopf vom Laptop abgleichbar
+        from ..knowledge_sync import KnowledgeSync
+        from ..study.library import Library
+
+        library = Library()
+        await KnowledgeSync(cfg, lambda: library).start()
     port = int(cfg.get_path("web.port", 8765))
     await SenderUI(cfg, sender).start(port)
     if cfg.get_path("web.open_browser", True) and not os.environ.get("VYRA_DESKTOP"):

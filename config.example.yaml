@@ -66,6 +66,8 @@ llm:
   local_timeout_s: 300
   ollama_autostart: true     # läuft Ollama nicht, startet Yvara AI es selbst (Ollama-Autostart kann dann aus)
   ollama_stop_on_exit: true  # beim Schließen von Yvara AI wieder beenden – nur wenn Yvara AI es gestartet hat
+  ollama_stop_any_on_exit: true  # beim Schließen auch ein Ollama beenden, das schon vorher lief (Ollama-App, Autostart)
+  ollama_block_autostart: true   # Ollama-Autostart von Windows/macOS abschalten: Ollama läuft nur noch mit Yvara AI
   model: claude-opus-5-5
   effort_live: low        # schnelle Live-Calls
   effort_deep: high       # Reviews, Pläne, Lernen
@@ -73,6 +75,11 @@ llm:
   max_answer_words: 35    # gesprochene Antworten kurz halten
 
 audio:
+  # Datenschutz: Wann darf Yvara AI Mikrofon und Comms (Loopback) hören?
+  #  auto   = nur wenn sie im Discord-Voice ist oder du in der App „🎙️ Zuhören“ einschaltest (sonst ist das Mikro zu)
+  #  always = immer, solange Yvara AI läuft
+  #  off    = nie
+  listen: auto
   # Quellen, auf die der Coach hört:
   #  mic      = dein Mikrofon (du sprichst mit dem Coach)
   #  loopback = alles, was dein PC abspielt (Discord-Comms deiner Mates!)
@@ -224,6 +231,13 @@ sync:
   mic: false                # Mikrofon des PCs schicken
   monitor: 1
   port: 9100
+
+# Wissens-Abgleich: zwei Geräte tauschen per Knopf, was sie gelernt haben. Am einfachsten in der App unter 🔗 Sync.
+knowledge_sync:
+  enabled: false            # true = das andere Gerät darf sich (mit Kopplungs-Code) verbinden
+  host: ""                  # Adresse des anderen Geräts, z. B. 192.168.178.40
+  code: ""                  # 6-stelliger Kopplungs-Code des anderen Geräts
+  port: 9101                # auf beiden Geräten gleich
 
 privacy:
   # Alles bleibt auf deinem PC. Nichts von Gedächtnis, Dateien, Stimmen oder Bildern geht ins Internet.
