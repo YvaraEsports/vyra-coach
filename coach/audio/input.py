@@ -134,9 +134,28 @@ class AudioInput:
         self.speaking = False   # spricht Yvara AI gerade?
         self.on_barge_in = None  # Callback: jemand redet am Mikro, während Yvara AI spricht -> sie hört auf
         self._stop = threading.Event()
+        # Datenschutz: Mikrofon/Loopback sind nur offen, solange „active“ gesetzt ist (z. B. Yvara AI ist im
+        # Discord-Voice oder du hast in der App „Zuhören“ an). Sonst ist das Gerät wirklich zu – kein Mikro-Symbol.
+        self.active = threading.Event()
         self._threads: list[threading.Thread] = []
         self.ptt_key = cfg.get_path("audio.push_to_talk_key")
         self._ptt_state = False
+
+    def set_active(self, on: bool) -> None:
+        if on and not self.active.is_set():
+            log.info("Mikrofon/Comms-Mithören an")
+            self.active.set()
+            self._restart_failed()
+        elif not on and self.active.is_set():
+            log.info("Mikrofon/Comms-Mithören aus (Gerät geschlossen)")
+            self.active.clear()
+
+    def _wait_active(self) -> bool:
+        """Warten, bis Zuhören erlaubt ist. False = Yvara AI wird beendet."""
+        while not self._stop.is_set():
+            if self.active.wait(0.5):
+                return True
+        return False
 
     def mute_for(self, seconds: float) -> None:
         self.muted_until = max(self.muted_until, time.time() + seconds)
@@ -193,26 +212,44 @@ class AudioInput:
         rcv = sync.RECEIVER
         if rcv is not None:  # Sync: Ton vom Gaming-PC (PC-Sound = wie Loopback, PC-Mikro = wie Mikrofon)
             for kind, tag in (("loopback", "A"), ("mic", "M")):
-                th = threading.Thread(target=self._listen, args=(kind, lambda t=tag: rcv.read_block(t)), daemon=True)
+                th = threading.Thread(target=self._listen, args=(kind, lambda t=tag: rcv.read_block(t), False), daemon=True)
                 th.start()
                 self._threads.append(th)
+        self._sources: dict = {}
+        self._started = True
         for src in self.cfg.get_path("audio.sources", []):
-            th = threading.Thread(target=self._run, args=(src["type"], src.get("name")), daemon=True)
-            th.start()
-            self._threads.append(th)
+            self._start_source(src["type"], src.get("name"))
+
+    def _start_source(self, kind: str, name: str | None) -> None:
+        th = threading.Thread(target=self._run, args=(kind, name), daemon=True)
+        th.start()
+        self._threads.append(th)
+        self._sources[(kind, name)] = th
+
+    def _restart_failed(self) -> None:
+        """Quelle war kaputt (z. B. Gerät fehlte) -> beim nächsten Einschalten neu versuchen."""
+        if self._stop.is_set() or not getattr(self, "_started", False):
+            return
+        for (kind, name), th in list(self._sources.items()):
+            if not th.is_alive():
+                self._start_source(kind, name)
 
     def stop(self) -> None:
         self._stop.set()
+        self.active.set()  # wartende Threads aufwecken, damit sie sich beenden
 
     def _run(self, kind: str, name: str | None) -> None:
-        """Eine Audioquelle mithören. Fehler am Gerät beenden nie das Programm.
-        Windows: zuerst WASAPI über PyAudioWPatch (kommt mit jedem Geräteformat klar), sonst soundcard."""
-        try:
-            if getattr(self, "_pa", None) is not None and self._run_wasapi(kind, name):
-                return
-            self._run_soundcard(kind, name)
-        except BaseException as e:  # Audio darf Yvara AI nie beenden
-            log.error("Audioquelle %s (%s) ausgefallen: %s – Yvara AI läuft ohne sie weiter.", kind, name or "Standard", e)
+        """Eine Audioquelle mithören – aber nur, solange Zuhören an ist. Ist es aus, wird das Gerät geschlossen.
+        Fehler am Gerät beenden nie das Programm. Windows: zuerst WASAPI über PyAudioWPatch, sonst soundcard."""
+        while self._wait_active():
+            try:
+                if not (getattr(self, "_pa", None) is not None and self._run_wasapi(kind, name)):
+                    self._run_soundcard(kind, name)
+            except BaseException as e:  # Audio darf Yvara AI nie beenden
+                log.error("Audioquelle %s (%s) ausgefallen: %s – Yvara AI läuft ohne sie weiter.", kind, name or "Standard", e)
+            if self._stop.is_set() or self.active.is_set():
+                return  # beendet oder Gerät kaputt (neuer Versuch beim nächsten Einschalten)
+            # Zuhören wurde ausgeschaltet: Gerät ist zu, auf das nächste Einschalten warten
 
     def _retry(self, kind: str, dev_name: str, err: Exception, retries: int) -> bool:
         log.warning("Audioquelle %s (%s) unterbrochen: %s – verbinde neu (%d)", kind, dev_name, err, retries)
@@ -228,7 +265,7 @@ class AudioInput:
 
         pa = self._pa
         retries = 0
-        while not self._stop.is_set():
+        while not self._stop.is_set() and self.active.is_set():
             try:
                 with self._pa_lock:
                     dev = wasapi_device(pa, kind, name)
@@ -261,7 +298,7 @@ class AudioInput:
 
     def _run_soundcard(self, kind: str, name: str | None) -> None:
         retries = 0
-        while not self._stop.is_set():
+        while not self._stop.is_set() and self.active.is_set():
             try:
                 dev = _pick_device(kind, name)
             except Exception as e:
@@ -289,7 +326,7 @@ class AudioInput:
                 except Exception:
                     pass
 
-    def _listen(self, kind: str, read) -> None:
+    def _listen(self, kind: str, read, gated: bool = True) -> None:
         seg = Segmenter(SR, threshold=float(self.cfg.get_path("audio.vad_threshold", 0.012)),
                         hangover_s=float(self.cfg.get_path("audio.endpoint_s", 0.5)))
         mute_mic = bool(self.cfg.get_path("audio.mute_mic_while_speaking", False))
@@ -297,7 +334,7 @@ class AudioInput:
         barge_min = int(float(self.cfg.get_path("audio.barge_in_s", 0.35)) * SR)
         ptt_seen = False
         barged = False
-        while not self._stop.is_set():
+        while not self._stop.is_set() and (not gated or self.active.is_set()):
             data = read()
             frame = data[:, 0] if data.ndim == 2 else data
             # Loopback hört Yvaras eigene Stimme (über Discord) -> währenddessen stumm. Das Mikro bleibt an (Headset).
