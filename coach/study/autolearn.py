@@ -133,7 +133,9 @@ class AutoLearner:
         if skipped:
             log.info("Fortbildung: %d Videos aus anderen CoD-Teilen übersprungen", skipped)
         self.status = {"running": True, "started": time.time(), "videos": 0, "ideas": 0, "message": "startet …"}
-        self.task = asyncio.create_task(self._loop())
+        from ..brain.local_llm import background_task
+
+        self.task = background_task(self._loop())  # Live-Fragen haben bei der KI Vorrang
 
     def stop(self) -> None:
         self._stop = True

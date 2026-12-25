@@ -22,6 +22,21 @@ from pathlib import Path
 from ..config import DATA_DIR
 
 log = logging.getLogger(__name__)
+
+if sys.platform == "darwin":  # Apple-Chip: was MPS (Mac-Grafik) nicht kann, rechnet PyTorch dann auf der CPU
+    os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
+
+
+def torch_device(torch, wanted: str = "auto") -> str:
+    """Wo XTTS rechnet: NVIDIA (cuda), Mac-Grafik (mps, Apple-Chip) oder CPU. tts.xtts_device: auto|cuda|mps|cpu."""
+    wanted = str(wanted or "auto").lower()
+    cuda = torch.cuda.is_available()
+    mps = bool(getattr(getattr(torch.backends, "mps", None), "is_available", lambda: False)())
+    if wanted == "cpu" or (wanted == "cuda" and not cuda) or (wanted == "mps" and not mps):
+        return "cpu"
+    if wanted in ("cuda", "mps"):
+        return wanted
+    return "cuda" if cuda else "mps" if mps else "cpu"
 CACHE = DATA_DIR / "tts_cache"
 
 # Englische Begriffe, die in deutschen Sätzen englisch ausgesprochen werden sollen
@@ -433,7 +448,16 @@ class TTS:
                 model.load_checkpoint(conf, **kw)
             except RuntimeError:  # Trainings-Checkpoint mit Zusatz-Gewichten -> nicht strikt laden
                 model.load_checkpoint(conf, strict=False, **kw)
-            model.to("cuda" if torch.cuda.is_available() else "cpu")
+            dev = torch_device(torch, self.cfg.get_path("tts.xtts_device", "auto"))
+            try:
+                model.to(dev)
+                if dev == "mps":
+                    self._xtts_probe(model)
+            except Exception as e:
+                if dev == "cpu":
+                    raise
+                log.warning("Trainierte Stimme auf %s nicht möglich (%s) – nutze CPU", dev, e)
+                model.to("cpu")
             log.info("Trainierte Stimme %s geladen", voice)
         except Exception as e:
             log.warning("Trainierte Stimme %s konnte nicht geladen werden (%s) – nutze normales XTTS", voice, e)
@@ -461,14 +485,17 @@ class TTS:
             from TTS.tts.configs.xtts_config import XttsConfig
             from TTS.tts.models.xtts import Xtts
 
-            dev = "cuda" if torch.cuda.is_available() else "cpu"
-            log.info("Lade XTTS-Stimme aus %s (%s) …", mdir, "Grafikkarte" if dev == "cuda" else "CPU – langsam")
+            dev = torch_device(torch, self.cfg.get_path("tts.xtts_device", "auto"))
+            log.info("Lade XTTS-Stimme aus %s (%s) …", mdir, {"cuda": "Grafikkarte", "mps": "Mac-Grafik (Apple-Chip)"}
+                     .get(dev, "CPU – langsam"))
             conf = XttsConfig()
             conf.load_json(str(mdir / "config.json"))
             model = Xtts.init_from_config(conf)
             model.load_checkpoint(conf, checkpoint_dir=str(mdir), eval=True, use_deepspeed=False)
             try:
                 model.to(dev)
+                if dev == "mps":
+                    self._xtts_probe(model)  # MPS kann nicht jede Rechnung – lieber jetzt merken als beim ersten Satz
             except Exception as e:  # Grafikkarte macht Probleme -> lieber langsamer auf der CPU als Standardstimme
                 if dev == "cpu":
                     raise
@@ -486,6 +513,15 @@ class TTS:
         self._xtts = model
         log.info("XTTS-Stimme bereit (eine Stimme für Deutsch und Englisch)")
         return model
+
+    @staticmethod
+    def _xtts_probe(model) -> None:
+        """Kurzer Probesatz mit einem eingebauten Sprecher – wirft, wenn das Gerät (MPS) etwas nicht kann."""
+        speakers = getattr(getattr(model, "speaker_manager", None), "speakers", None) or {}
+        if not speakers:
+            return
+        sp = next(iter(speakers.values()))
+        model.inference("Okay.", "de", sp["gpt_cond_latent"], sp["speaker_embedding"], enable_text_splitting=False)
 
     def xtts_speakers(self) -> list[str]:
         try:
