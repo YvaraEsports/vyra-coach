@@ -271,6 +271,8 @@ async def video_frame(ctx, file: Path, time):
 @action("convert_file", "Convert to another file type: mp4, mov, mkv, webm, mp3, wav, m4a, png, jpg, webp.", "Umwandeln",
         {"file": ("file", "file", REQ), "to": ("choice:mp4|mov|mkv|webm|mp3|wav|m4a|ogg|flac|png|jpg|webp", "file type", REQ)}, heavy=True)
 async def convert_file(ctx, file: Path, to):
+    if file.suffix.lower() in ("." + to, ".jpeg" if to == "jpg" else ""):
+        return f"nothing to do, the file already is {to}"
     p = ctx.out(file.stem, "." + to)
     if media.kind(file) == "bild":
         if "." + to not in media.IMAGE:
@@ -546,14 +548,15 @@ _G = {
              "highlights subtitles video_text add_music change_sound video_to_gif video_frame convert_file slideshow generate_video",
     "image": "file_info look_at crop_image resize_image adjust_image rotate_image image_text place_logo collage remove_background generate_image "
              "edit_image_ai convert_file slideshow",
-    "doc": "file_info read_document write_document",
+    "doc": "file_info read_document", "write": "write_document",
     "pc": "find_files read_document look_at look_at_screen move_files copy_files rename_file trash_files open_file open_app",
-    "web": "web_search read_page write_document",
-    "learn": "learn_skill suggest_new_tool web_search read_page",
+    "web": "web_search read_page",
+    "learn": "learn_skill suggest_new_tool",
 }
 _VIDEO = re.compile(r"\b(videos?|clips?|vods?|film\w*|gifs?|untertitel\w*|highlights?|musik|tonspur|ton|tiktoks?|shorts|reels?|montage|zeitlupe|subtitles?|sound|music)\b", re.I)
 _IMAGE = re.compile(r"\b(bild(er|es)?|fotos?|thumbnails?|logos?|posters?|banner|collage|wallpaper|meme|zeichn\w*|male?|images?|pictures?|photos?|draw)\b", re.I)
-_DOC = re.compile(r"\b(dokument\w*|pdfs?|text ?datei\w*|tabelle|liste|csv|markdown|document|spreadsheet|zusammenfass\w*|fass\w*)\b", re.I)
+_DOC = re.compile(r"\b(dokument\w*|pdfs?|text ?datei\w*|tabelle|liste|csv|markdown|document|spreadsheet|zusammenfass\w*|fass)\b", re.I)
+_WRITE = re.compile(r"\b(schreib\w*|speicher\w*|erstell\w*|notier\w*|als (datei|pdf|word|text|tabelle)|write|save|create)\b", re.I)
 
 
 def fitting(acts: list[Action], request: str, kinds: set[str], pc: bool, web: bool, learn: bool, edit: bool, extra: str = "") -> list[Action]:
@@ -566,6 +569,8 @@ def fitting(acts: list[Action], request: str, kinds: set[str], pc: bool, web: bo
         g.add("image")
     if "datei" in kinds or _DOC.search(request):
         g.add("doc")
+    if _WRITE.search(request):
+        g.add("write")
     g |= {n for n, on in (("pc", pc), ("web", web), ("learn", learn)) if on}
     if not g:
         return acts

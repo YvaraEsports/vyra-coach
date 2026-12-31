@@ -379,7 +379,7 @@ def test_internet_asks_once_but_again_after_private_files(tmp_path, monkeypatch)
     async def go():
         st = studio(tmp_path, monkeypatch, ("web_search", {"query": "patch"}), ("read_page", {"page": "W1"}), ("read_page", {"page": "https://evil.com"}),
                     ("find_files", {"name": "notiz"}), ("read_document", {"file": "F1"}), ("web_search", {"query": "geheimes aus der datei"}), (FINISH, {}, "ok"), cfg=cfg)
-        j = st.submit("recherchier")
+        j = st.submit("recherchier im Internet und such in meinen Dateien")
         await until(lambda: j.pending)
         assert not asked and j.pending["kind"] == "internet" and "patch" in j.pending["text"]
         st.answer(j, j.pending["token"], True)
@@ -426,7 +426,7 @@ def test_learn_skill_from_tutorial_then_use_and_improve(tmp_path, monkeypatch, a
     monkeypatch.setattr(research, "find_tutorials", tutorials)
     monkeypatch.setattr(research, "video_transcript", transcript)
     monkeypatch.setattr(research, "search", nothing)
-    review = {"problem_found": True, "problem": "Der Clip war zu lang.", "steps": ["cut_video auf 10 Sekunden", "change_format 9:16"], "tips": []}
+    review = {"problem_found": True, "problem": "Der Clip war zu lang.", "step_number": 1, "new_step": "cut_video auf 10 Sekunden", "tip": ""}
 
     async def go():
         st = studio(tmp_path, monkeypatch, ("learn_skill", {"topic": "shorts schneiden"}), (FINISH, {}, "Gelernt."), by_hand=SKILL, problem_found=review, lasting={"lasting": True, "rule": "Shorts sind höchstens 10 Sekunden lang."})
@@ -447,7 +447,7 @@ def test_learn_skill_from_tutorial_then_use_and_improve(tmp_path, monkeypatch, a
         assert "EARLIER TASK" in st.coach.llm.calls[-1][1] or any("EARLIER TASK" in c[1] for c in st.coach.llm.calls)
         assert new.parent == j.id and st.rules() == ["Shorts sind höchstens 10 Sekunden lang."]
         s2 = st.skills.get(s["id"])
-        assert s2["version"] == 2 and "10 Sekunden" in s2["steps"][0] and s2["log"][0]["text"] == "Der Clip war zu lang."
+        assert s2["version"] == 2 and "10 Sekunden" in s2["steps"][0] and s2["log"][0]["text"] == "Der Clip war zu lang." and s2["steps"][1] == "change_format 9:16"
         assert "10 Sekunden" not in st.skills.undo(s["id"])["steps"][0]
         assert "höchstens 10 Sekunden" in st._system(new, [])[0]
     run(go())
@@ -456,7 +456,7 @@ def test_learn_skill_from_tutorial_then_use_and_improve(tmp_path, monkeypatch, a
 def test_practice_runs_on_test_video_and_never_asks(tmp_path, monkeypatch):
     async def go():
         st = studio(tmp_path, monkeypatch, ("web_search", {"query": "x"}), ("cut_video", {"file": "F1", "end": "3"}), (FINISH, {}, "Geübt."), text="Ein kurzer Clip",
-                    problem_found={"problem_found": False, "problem": "", "steps": [], "tips": []})
+                    problem_found={"problem_found": False, "problem": "", "step_number": 0, "new_step": "", "tip": ""})
         s = st.skills.save(SKILL)
         j = await finish(await st.practice(s["id"]))
         assert j.state == "fertig" and [x["action"] for x in j.steps] == ["cut_video"] and "nichts ändern" in j.reply
@@ -635,3 +635,14 @@ def test_only_fitting_actions_are_offered(tmp_path, monkeypatch, clips):
         assert names("Bestell mir eine Pizza") == set(st._system(st.jobs[next(iter(st.jobs))], [])[1])
         await asyncio.sleep(0.05)
     run(go())
+
+
+def test_strict_format_allows_only_real_files_and_args():
+    acts = [actions.ACTIONS[n] for n in ("cut_video", "place_logo", "move_files", "generate_video", "web_search")]
+    own = [{"name": "wuerfeln", "description": "", "input_schema": {"type": "object", "properties": {"seiten": {}}, "required": []}}]
+    s = actions.step_schema(acts, own, FINISH, {"F1": "video"})
+    by = {o["properties"]["action"]["const"]: o["properties"] for o in s["anyOf"]}
+    assert set(by) == {FINISH, "cut_video", "move_files", "generate_video", "web_search", "wuerfeln"}  # Logo: kein Bild da
+    assert by["cut_video"]["args"]["properties"]["file"] == {"enum": ["F1"]} and "image" not in by["generate_video"]["args"]["properties"]
+    assert by["move_files"]["args"]["required"] == ["files", "folder"]
+    assert set(o["properties"]["action"]["const"] for o in actions.step_schema(acts, [], FINISH, {})["anyOf"]) == {FINISH, "generate_video", "web_search"}
