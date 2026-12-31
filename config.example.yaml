@@ -48,6 +48,18 @@ discord:
   text_chat: true                 # @Yvara AI im Textchat (Developer-Portal: "Message Content Intent" an)
   admin_role: Coach-Admin         # wer diese Rolle hat (oder „Server verwalten“ darf), darf /coach update, say, team, mode, /learn … benutzen
 
+# TeamSpeak 3 (Server ab 3.1) oder TeamSpeak 6. Am bequemsten in der App: Einstellungen → TeamSpeak
+teamspeak:
+  address: ""                     # z. B. ts.meinclan.de oder 1.2.3.4:9987
+  password: ""                    # Server-Passwort (falls nötig)
+  nickname: ""                    # leer = Name des Coaches
+  channel: ""                     # Channel-Name oder -ID. Leer = Standard-Channel des Servers
+  channel_password: ""
+  follow_user: ""                 # dein TeamSpeak-Name (oder eindeutige ID): Yvara AI kommt zu dir und geht mit, wenn du wechselst
+  auto_connect: false             # true = beim Start der App gleich verbinden
+  ignore_names: []                # z. B. ["Musikbot"]: denen hört Yvara AI nicht zu
+  stun_server: ""                 # nur für Übertragungen von außerhalb, wenn kein Bild kommt, z. B. stun.l.google.com:19302 (sieht deine IP-Adresse)
+
 # Coaching-Modus: live = macht Calls im Spiel | observe = schaut still zu, Feedback nach Runde/Map/Match
 #                 teach = Training / Private Match: erklärt Schritt für Schritt (Wege, Aim, Taktiken)
 coaching_mode: live

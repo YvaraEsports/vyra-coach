@@ -26,6 +26,7 @@ Sie spricht Deutsch und Englisch, ist locker drauf, wenn Zeit dafür ist, und ab
 | **Selbstlernen (1.0)** | Wird im laufenden Betrieb von allein besser: merkt sich Korrekturen, findet Wissenslücken, sucht passende Videos, hält das Gedächtnis sauber |
 | **Werkstatt (1.0)** | Eigene Funktionen selbst schreiben oder von der KI entwerfen lassen, mit Editor und Vorlagen |
 | **Team-Werkzeuge (1.0)** | Map-Veto aus euren Ergebnissen, Ziele pro Spieler, Termine mit Erinnerung, K/D vom Scoreboard lesen, tägliche Sicherungen |
+| **TeamSpeak** | Kommt in euren TeamSpeak-3- oder TeamSpeak-6-Server, hört zu, redet mit, antwortet im Textchat und schaut in TeamSpeak 6 Bildschirmübertragungen zu |
 | **Auto-Update** | Holt neue Versionen selbst von GitHub, eure Daten bleiben erhalten |
 | **Stimme** | Lokale Stimme (Piper, offline, eigene Stimme möglich) oder Online-Stimme (Edge), Ausgabe im Discord-Voice oder lokal |
 
@@ -384,6 +385,38 @@ unter *Einstellungen → Sicherungen*. Discord-Token, Stimmen und Clip-Bilder si
   Discord-Regeln (Sperr-Risiko). Deshalb öffnest du die Übertragung auf dem Rechner, auf dem Yvara AI läuft, und stellst
   `capture.mode: window` + `window_title: "Discord"` ein. Dann sieht Yvara AI genau diese Übertragung.
 
+## 🗣️ TeamSpeak: Yvara AI im Channel (TeamSpeak 3 und 6)
+
+Yvara AI kommt als eigener Teilnehmer auf euren TeamSpeak-Server. Sie hört dort jeden direkt und weiß, wer spricht.
+Ein zweiter Account, ein TeamSpeak-Programm oder virtuelle Kabel sind nicht nötig, und dein Mikrofon bleibt dafür zu.
+Das geht auf Windows, macOS und auf einem Linux-Server ohne Bildschirm.
+
+**Einrichten:** *Einstellungen → 🗣️ TeamSpeak* öffnen, Server-Adresse eintragen (z. B. `ts.meinclan.de`), falls nötig das
+Server-Passwort, dazu deinen TeamSpeak-Namen. Dann **Verbinden**. Yvara AI kommt zu dir in den Channel und geht mit, wenn du
+wechselst. Mit „Beim Start der App gleich verbinden“ passiert das von selbst.
+
+| Was | So geht es |
+|---|---|
+| Reinholen | „Coach, komm ins TeamSpeak“ (App-Mikro) oder der Knopf **Verbinden** |
+| Reden | im Channel einfach „Yvara AI, …“ oder „Coach, …“ sagen |
+| Textchat | Privatnachricht an sie, oder im Channel-Chat `@Yvara AI wie spielen wir Hardpoint?` |
+| Bildschirm anschauen | „Coach, schau Max im TeamSpeak zu“ oder *Einstellungen → TeamSpeak → Zuschauen* |
+| Rausschicken | „Coach, geh raus“ oder **Trennen** |
+
+**Gut zu wissen:**
+- **Sagt den anderen Bescheid**, dass Yvara AI zuhört. Die Sprache wird nur auf dem Rechner verarbeitet, auf dem sie läuft.
+- **Bildschirmübertragungen** gibt es nur auf TeamSpeak-6-Servern. Je nach Einstellung muss die Person die Anfrage erst erlauben.
+  Das Bild kommt direkt von ihrem PC. Seid ihr in verschiedenen Netzen und es kommt keins an, hilft oft ein STUN-Server in den
+  TeamSpeak-Einstellungen. Der Betreiber dieses STUN-Servers sieht dann deine IP-Adresse, deshalb ist er standardmäßig aus.
+  Videoformate: H.264 und VP8. Überträgt jemand nur in AV1 oder VP9, sagt Yvara AI, dass sie das Bild nicht lesen kann.
+- **Darf sie nicht reden?** Dann verlangt der Channel „Talk Power“. Rechtsklick auf Yvara AI, Talk Power geben.
+- **Rauswerfen gilt:** Wer sie kickt oder bannt, ist sie los. Von selbst kommt sie nur nach einem Verbindungsabbruch wieder.
+- **Gäste im Textchat** bekommen Antworten, können aber nichts in ihr Gedächtnis schreiben und keine eigenen Funktionen auslösen.
+- **Musikbots** überhört sie, wenn sie unter `teamspeak.ignore_names` in der `config.yaml` stehen.
+- Ist sie gleichzeitig in Discord und TeamSpeak, spricht sie in TeamSpeak.
+- TeamSpeak hat keine offizielle Schnittstelle für sprechende Bots. Yvara AI spricht deshalb dieselbe Sprache wie freie
+  TeamSpeak-Musikbots. Ändert TeamSpeak etwas Grundlegendes, braucht es ein Update.
+
 ---
 
 ## Stimme
@@ -446,6 +479,7 @@ Größere Abstände bzw. weniger Bilder sparen Geld. Spracherkennung, Stimme und
 |---|---|
 | Yvara AI versteht nichts | `python -m coach devices` → richtige Geräte in `config.yaml` (`audio.sources`) eintragen, `python -m coach test-mic` |
 | Spricht nicht im Discord | Bot im Channel? (`/coach join`), ffmpeg installiert? Rechte *Connect/Speak*? |
+| Kommt nicht ins TeamSpeak | Meldung unter *Einstellungen → TeamSpeak* lesen: Adresse, Port (Standard 9987) und Passwort prüfen |
 | Score/Timer falsch | neu kalibrieren, HUD-Skalierung im Spiel nicht ändern, `test-capture` prüfen; Score per `/match score` korrigieren |
 | Minimap-Marker fehlen | Bereich neu kalibrieren, Teamfarben unter `minimap.team_colors` anpassen (Caster-Ansicht hat oft eigene Farben) |
 | „Keine Verbindung zum Gehirn“ | `ANTHROPIC_API_KEY` in `.env` prüfen, Internet |

@@ -36,6 +36,10 @@ class V1Routes:
         r.add_delete("/api/plugins/{name}", self.plugin_delete)
         r.add_post("/api/plugins/{name}/enable", self.plugin_enable)
         r.add_post("/api/plugins/{name}/disable", self.plugin_disable)
+        r.add_get("/api/teamspeak", self.teamspeak)
+        r.add_post("/api/teamspeak", self.teamspeak_save)
+        r.add_post("/api/teamspeak/connect", self.teamspeak_connect)
+        r.add_post("/api/teamspeak/watch", self.teamspeak_watch)
         r.add_get("/api/goals", self.goals)
         r.add_post("/api/goals", self.goal_save)
         r.add_delete("/api/goals/{gid}", self.goal_delete)
@@ -83,6 +87,64 @@ class V1Routes:
         if not self.coach.library:
             return _bad("Bibliothek fehlt", 503)
         self.coach.library.rate_idea(int(req.match_info["iid"]), bool((await req.json()).get("worked")))
+        return _ok()
+
+    # ----------------------------------------------------------- TeamSpeak
+    TS_TEXT = {"address": 200, "nickname": 30, "channel": 100, "follow_user": 100, "stun_server": 200}
+    TS_SECRET = {"password": 200, "channel_password": 200}
+
+    async def teamspeak(self, _req):
+        ts = self.coach.teamspeak
+        if ts is None:
+            return web.json_response({"unavailable": True})
+        conf = {k: str(ts.opt(k) or "") for k in self.TS_TEXT}
+        # Passwörter verlassen den Server nie, die Oberfläche erfährt nur, ob eins gespeichert ist
+        conf |= {f"has_{k}": bool(ts.opt(k)) for k in self.TS_SECRET} | {"auto_connect": bool(ts.opt("auto_connect", False))}
+        return web.json_response({**ts.status(), "settings": conf})
+
+    async def teamspeak_save(self, req):
+        from ..teamspeak.bot import split_address
+        from ..teamspeak.client import TeamSpeakError
+        from .server import save_user_value
+
+        d = await req.json()
+        try:
+            if str(d.get("address") or "").strip():
+                split_address(str(d["address"]))
+        except TeamSpeakError as e:
+            return _bad(str(e))
+        for k, n in {**self.TS_TEXT, **self.TS_SECRET}.items():
+            if k in d:
+                save_user_value(self.cfg, f"teamspeak.{k}", str(d[k] or "").strip()[:n])
+        if "auto_connect" in d:
+            save_user_value(self.cfg, "teamspeak.auto_connect", bool(d["auto_connect"]))
+        return _ok()
+
+    async def teamspeak_connect(self, req):
+        from ..teamspeak.client import TeamSpeakError
+
+        ts = self.coach.teamspeak
+        if ts is None:
+            return _bad("TeamSpeak ist nicht geladen", 503)
+        try:
+            if (await req.json()).get("on"):
+                await ts.connect()
+            else:
+                await ts.disconnect()
+        except TeamSpeakError as e:
+            return _bad(str(e), 502)
+        return _ok()
+
+    async def teamspeak_watch(self, req):
+        from ..teamspeak.client import TeamSpeakError
+
+        d = await req.json()
+        try:
+            if d.get("on", True):
+                return _ok(person=await self.coach.teamspeak.watch(str(d.get("person") or "")))
+            self.coach.set_watch(False, announce=False)
+        except TeamSpeakError as e:
+            return _bad(str(e), 502)
         return _ok()
 
     # ----------------------------------------------------------- Werkstatt

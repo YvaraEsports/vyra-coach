@@ -10,6 +10,7 @@ Feed-Arten:
              Calls auf die Millisekunde.
   stream   – Bild direkt aus OBS im Heimnetz (ref = srt://… oder udp://…), z. B. vom
              Gaming-PC zum MacBook. Kaum Verzögerung (meist unter 1 Sekunde).
+  teamspeak – Bildschirmübertragung aus TeamSpeak 6, der Yvara AI gerade zuschaut (ref = Name)
   device   – Capture-Karte / Kamera (ref = Gerätenummer, z. B. 0)
 
 Yvara AI bekommt alle Feeds als Kachelbild (Übersicht) und entscheidet, wen sie sich
@@ -216,6 +217,10 @@ def make_feed(spec: FeedSpec):
         from ..sync import SyncFeed
 
         return SyncFeed(spec)
+    if spec.kind == "teamspeak":
+        from ..teamspeak.stream import TeamSpeakFeed
+
+        return TeamSpeakFeed(spec)
     return ScreenFeed(spec)
 
 
