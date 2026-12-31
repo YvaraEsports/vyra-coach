@@ -235,6 +235,7 @@ class Coach:
         self.autolearn = None
         self.feeds = None     # Mehrere Bildquellen (FeedManager), von app.py gesetzt
         self.learner = None   # Selbstlernen (coach/learning.py), von app.py gesetzt
+        self.studio = None    # Allround-Aufträge (coach/skills/studio.py), von app.py gesetzt
         self.plugins = None   # Eigene Funktionen (coach/plugins.py), von app.py gesetzt
         self.caster = None    # Caster-Modus (Kommentator für den Stream), von app.py gesetzt
         self._bg: set[asyncio.Task] = set()

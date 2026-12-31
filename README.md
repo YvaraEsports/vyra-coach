@@ -1,4 +1,4 @@
-# Yvara AI – KI-Coach für competitive Call of Duty
+# Yvara AI – deine lokale KI: Coach für Call of Duty und Helfer für alles andere
 
 Yvara AI läuft nativ auf deinem PC oder Mac, coacht euer Team live über Discord, schaut dem Spiel zu, liest HUD und Minimap,
 hört die Comms, gibt Calls, macht Reviews, lernt jeden Spieler kennen und wird mit jedem Match, Scrim, Stream und VOD besser.
@@ -24,6 +24,7 @@ Sie spricht Deutsch und Englisch, ist locker drauf, wenn Zeit dafür ist, und ab
 | **Chat-App** | Eigene Oberfläche im Browser: Chatten (Text oder Stimme), Chatverläufe, Langzeitgedächtnis, Team-Projekte, Lern-Modus, Einstellungen |
 | **Teams** | Getrennte Projekte, z. B. „Yvara Main“ und „Yvara Z8“, jeweils mit eigenem Gedächtnis, Chats, Profilen, Stats und Reports |
 | **Selbstlernen (1.0)** | Wird im laufenden Betrieb von allein besser: merkt sich Korrekturen, findet Wissenslücken, sucht passende Videos, hält das Gedächtnis sauber |
+| **Studio (1.1)** | Aufträge in normaler Sprache: Videos schneiden, Untertitel, Highlights, Bilder bearbeiten und erzeugen, Dateien finden und sortieren, im Internet nachschauen, neue Skills aus Tutorials lernen |
 | **Werkstatt (1.0)** | Eigene Funktionen selbst schreiben oder von der KI entwerfen lassen, mit Editor und Vorlagen |
 | **Team-Werkzeuge (1.0)** | Map-Veto aus euren Ergebnissen, Ziele pro Spieler, Termine mit Erinnerung, K/D vom Scoreboard lesen, tägliche Sicherungen |
 | **Auto-Update** | Holt neue Versionen selbst von GitHub, eure Daten bleiben erhalten |
@@ -96,6 +97,12 @@ legen, wo er bleiben soll. Alles läuft kostenlos und lokal, ein API-Key ist nic
 6. **Discord-Comms auf dem Mac mithören:** macOS kann PC-Ton nicht direkt abgreifen. Installiere `brew install blackhole-2ch`,
    lege in „Audio-MIDI-Setup“ ein *Gerät mit mehreren Ausgängen* (Kopfhörer + BlackHole) an, wähle es in Discord als Ausgabe und trage in
    `config.yaml` bei der Loopback-Quelle `name: "BlackHole"` ein. Fenster-Aufnahme gibt es auf dem Mac nicht, nutze `monitor` oder `region`.
+
+### Linux (auch als Server)
+1. Im Terminal im Ordner von Yvara AI: `bash install_linux.sh`. Für Ollama zeigt das Skript den passenden Befehl.
+2. Starten mit `./start_linux.sh`. Ohne Bildschirm laufen Chat, Studio und Discord; Zuschauen und Mikrofon bleiben aus.
+3. Die Oberfläche ist aus Sicherheitsgründen nur auf dem Server selbst offen. Von deinem PC aus öffnest du sie mit
+   `ssh -L 8765:127.0.0.1:8765 name@server` und dann `http://127.0.0.1:8765` im Browser.
 
 ### Keys eintragen (`.env`)
 ```
@@ -332,6 +339,28 @@ Solange Yvara AI offen ist und ihr gerade nicht spielt, lernt sie von allein wei
 Alles steht im Tab **Lernen** ganz oben, mit Tagebuch und Schalter. Ehrlich gesagt: Das KI-Modell selbst bleibt gleich,
 schlauer wird ihr gespeichertes Wissen, das sie bei jeder Antwort benutzt.
 
+## 🎬 Studio: Yvara AI erledigt Aufträge (ab 1.1)
+
+Im Tab **Studio** oder direkt im Chat (📎 hängt Dateien an) schreibst du, was passieren soll. Yvara AI plant die Schritte selbst:
+
+- **Videos:** schneiden, zusammenfügen, Hochformat, Untertitel, Highlights, Tempo, Musik, Ton angleichen, GIF, kleiner für Discord.
+- **Bilder:** zuschneiden, Farben, Text, Logo, Collage, Diashow, Hintergrund entfernen.
+- **Bilder erzeugen:** im Studio einmal auf **Einrichten** klicken. Mit einer NVIDIA-Karte ab 11 GB läuft FLUX.2 klein, auf kleineren
+  Karten und auf Macs mit M-Chip ein kleineres Modell. **Videos erzeugen** braucht eine NVIDIA-Karte mit 16 GB und 32 GB Arbeitsspeicher.
+- **Dein Computer:** Dateien suchen, lesen, umbenennen, verschieben, Programme öffnen, auf den Bildschirm schauen. Nur wenn du den
+  Zugriff einschaltest, und nur in den Ordnern, die du freigibst.
+- **Internet:** nachschauen und zusammenfassen. Vorher fragt sie dich und zeigt, wonach sie sucht.
+
+**Skills lernen:** „Lern, wie man gute Thumbnails macht“ oder ein YouTube-Link. Sie sucht Tutorials, schreibt sich eine Anleitung und
+kann sie üben. Drückst du bei einem Ergebnis **Ändern** und schreibst, was falsch war, macht sie es neu und verbessert den Skill.
+Jede Änderung kannst du zurücknehmen.
+
+**Sicherheit:** Originale werden nie überschrieben. Verschieben, Umbenennen, Löschen und Öffnen passieren erst nach deinem Ja, gelöscht
+wird nur in den Papierkorb. Sie kann keine Befehle ausführen und weder Maus noch Tastatur steuern.
+
+**Für andere:** Auf deinem Discord-Server können andere mit ihr schreiben, solange dein PC an ist. Bilder erzeugen dürfen sie nur, wenn
+du es im Studio einschaltest. An deine Dateien kommt über Discord niemand.
+
 ## 🧩 Werkstatt: eigene Funktionen (ab 1.0)
 
 Tab **Werkstatt**: Wunsch beschreiben und die KI schreibt einen Entwurf, oder eine Vorlage laden und selbst ändern.
@@ -486,8 +515,8 @@ Tipp: In CoD unter Grafik „VRAM-Skalierungsziel“ auf 70–80 % stellen, dami
   Websuche. Alles andere wird blockiert und im Log als „🔒 Sicherheit: … blockiert“ vermerkt.
 - **Internet nur mit Erlaubnis:** Websuche nur mit dem Schalter „Online-Recherche“ oder wenn ihr ausdrücklich darum bittet
   („recherchier mal …“, „google mal …“).
-- **Die KI kann nichts ausführen:** keine Befehle, kein Code, kein Dateizugriff, kein Hochladen. KI-Antworten werden nur
-  gesprochen/angezeigt. Einzige Ausnahme sind deine eigenen Funktionen aus der Werkstatt: Die KI darf sie entwerfen, einschalten
+- **Die KI führt keine Befehle aus:** kein Terminal, kein Code, kein Hochladen. Im Studio darf sie nur fest eingebaute Funktionen
+  benutzen, Dateien nur in freigegebenen Ordnern, und fragt vor jeder Änderung. Weitere Ausnahme sind deine eigenen Funktionen aus der Werkstatt: Die KI darf sie entwerfen, einschalten
   kannst nur du in der App (nicht über Discord). Eine eingeschaltete Funktion darf alles, was Yvara AI darf. Updates kommen ausschließlich aus dem eingestellten Repo.
 - **Schutz der App-Oberfläche (ab 0.21):** Fremde Webseiten im Browser können die Oberfläche auf `127.0.0.1` nicht mehr
   fernsteuern (Origin-/Host-Prüfung gegen CSRF und DNS-Rebinding). Die KI-Adresse (`llm.base_url`) muss auf diesem PC
@@ -511,7 +540,7 @@ Stimme wechseln per Sprache: „Coach, nimm die Stimme von Shotzy“, „Coach, 
 Standardmäßig geht **nichts** von deinen Daten ins Internet: kein Gedächtnis, keine Dateien, keine Stimmen, keine Bilder.
 - KI: nur lokal (Ollama). Die Claude-API ist gesperrt (`privacy.allow_cloud_ai: false`).
 - Stimmen: nur lokal (XTTS/Piper). Edge-Stimmen sind gesperrt (`privacy.allow_cloud_voice: false`).
-- Websuche: aus (`privacy.allow_web_search: false`).
+- Websuche: aus (`privacy.allow_web_search: false`). Im Studio geht sie nur ins Internet, wenn du bei der Rückfrage zustimmst.
 - Match-Reports werden nicht automatisch in Discord gepostet (`privacy.discord_reports: false`).
 
 Nach außen gehen nur Downloads (Modelle, Lern-Videos von YouTube/Twitch, Updates) und Discord selbst

@@ -3,17 +3,16 @@
 1. Netzwerk-Sperre: Yvara AI darf nur zu fest freigegebenen Diensten (Discord, Video-Lernen auf YouTube/Twitch,
    Modelle von Hugging Face, Updates vom eigenen GitHub-Repo). Claude-API, Edge-Stimmen und Websuche sind
    gesperrt, bis privacy.allow_cloud_ai / allow_cloud_voice / allow_web_search ausdrücklich true ist. Jede andere Adresse wird schon bei der Namensauflösung blockiert und geloggt.
-2. Die KI kann nichts ausführen: es gibt keine Werkzeuge für Befehle, Dateien, Code oder Uploads. KI-Antworten
-   werden nur als Text/Sprache verwendet. Eigene Funktionen (Werkstatt) sind Code des Nutzers: Die KI darf einen
-   Entwurf schreiben, aber nur ein Mensch schaltet ihn in der App ein (nach Anzeige auffälliger Stellen, gebunden an
-   genau diesen Inhalt). Eingeschaltet hat eine Funktion die Rechte von Yvara AI, die Netzwerk-Sperre gilt auch für sie.
-   Websuche liefert nur Such-Schnipsel (keine Seiten-Aufrufe durch die KI).
+2. Die KI führt nie freie Befehle oder Code aus. Im Studio (coach/skills) wählt sie nur aus einer festen Liste von
+   Fähigkeiten. Sie sieht nur freigegebene Ordner, überschreibt nichts, und alles, was Dateien verändert, etwas öffnet
+   oder ins Internet geht, wartet auf deine Bestätigung. Über Discord ist davon nichts erreichbar.
 3. Keine Selbst-Änderung: Updates kommen nur vom eingestellten GitHub-Repo (update.repo), nie aus KI-Antworten,
    und schützen eure Daten. Yvara AI lädt nichts von sich selbst irgendwohin hoch.
 Abschalten (nicht empfohlen): safety.network_guard: false
 """
 from __future__ import annotations
 
+import contextlib
 import ipaddress
 import logging
 import re
@@ -67,10 +66,25 @@ def host_allowed(host: str | bytes | None) -> bool:
         return True  # direkte IPs: lokal (Ollama) und Discord-Sprachserver (kommen aus Discords Antwort, nicht von der KI)
     except ValueError:
         pass
+    if any(h == s or h.endswith("." + s) for s in list(_temporary)):
+        return True
     return h in _video_cdn or any(h == s or h.endswith("." + s) for s in ALLOWED_SUFFIXES + _extra)
 
 
 _video_cdn: set[str] = set()
+_temporary: list[str] = []
+
+
+@contextlib.contextmanager
+def temporary(host: str):
+    """Einen Server nur für die Dauer einer einzelnen, vom Nutzer erlaubten Anfrage freigeben (Studio-Recherche)."""
+    h = host.strip().rstrip(".").lower()
+    _temporary.append(h)
+    log.info("🔒 Kurz freigegeben, weil du die Recherche erlaubt hast: %s", h)
+    try:
+        yield
+    finally:
+        _temporary.remove(h)
 
 
 def allow_video_cdn(info: dict) -> list[str]:

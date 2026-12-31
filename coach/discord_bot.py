@@ -4,6 +4,8 @@ from __future__ import annotations
 import asyncio
 
 import logging
+import re
+import time
 from pathlib import Path
 
 import discord
@@ -43,6 +45,14 @@ ADMIN_COMMANDS = {
     "coach watch", "coach unwatch", "coach focus", "coach callouts",
     "learn video", "learn start", "learn stop", "learn queue", "learn video_stop",
 }
+
+
+GUEST_IMAGE_RE = re.compile(r"\b(mach\w*|erstell\w*|erzeug\w*|generier\w*|zeichne|mal|male|create|generate|draw|make)\b.{0,40}"
+                            r"\b(bild|foto|logo|wallpaper|poster|image|picture|drawing)\b", re.I)
+
+
+def wants_guest_image(cfg, coach, text: str) -> bool:
+    return bool(cfg.get_path("studio.guest_images", False) and getattr(coach, "studio", None) and GUEST_IMAGE_RE.search(text))
 
 
 def is_coach_admin(cfg, member) -> bool:
@@ -313,10 +323,27 @@ class CoachBot(commands.Bot):
             # nur auf ausdrücklichen Wunsch ins Internet („recherchier mal…“, „google mal…“, „search online…“)
             research = any(w in text.lower() for w in ("recherch", "google", "im internet", "online nach", "search online",
                                                        "look it up", "such im netz", "such online"))
+            if wants_guest_image(self.cfg, self.coach, text):
+                return await self._guest_image(message, text)
             src = "discord-admin" if is_coach_admin(self.cfg, message.author) else "discord"
             reply = await self.coach.chat(sess, f"[{message.author.display_name}] {text}", web=research, source=src)
         for i in range(0, len(reply), 1900):
             await message.reply(reply[i : i + 1900], mention_author=False)
+
+    async def _guest_image(self, message: discord.Message, wish: str) -> None:
+        """Bild für jemanden auf dem Server (studio.guest_images). Höchstens eins pro Person und Minute."""
+        from .skills import SkillError
+
+        last = self.__dict__.setdefault("_guest_last", {})
+        if time.time() - last.get(message.author.id, 0) < 60:
+            await message.reply("Einen Moment, eins pro Minute.", mention_author=False)
+            return
+        last[message.author.id] = time.time()
+        try:
+            p = await self.coach.studio.guest_image(wish)
+            await message.reply(file=discord.File(str(p)), mention_author=False)
+        except SkillError as e:
+            await message.reply(str(e), mention_author=False)
 
     async def notify(self, text: str, path: Path | None = None) -> None:
         if not self.cfg.get_path("privacy.discord_reports", False):

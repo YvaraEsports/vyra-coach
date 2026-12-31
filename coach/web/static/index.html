@@ -18,6 +18,7 @@
       <button data-tab="match"><span class="ic">🎮</span><span>Match</span></button>
       <button data-tab="study"><span class="ic">🎓</span><span>Lernen</span></button>
       <button data-tab="tactic"><span class="ic">🗺️</span><span>Taktik</span></button>
+      <button data-tab="studio"><span class="ic">🎬</span><span>Studio</span></button>
       <button data-tab="workshop"><span class="ic">🧩</span><span>Werkstatt</span></button>
       <button data-tab="memory"><span class="ic">🧠</span><span>Gedächtnis</span></button>
       <button data-tab="team"><span class="ic">👥</span><span>Team</span></button>
@@ -54,7 +55,7 @@
       <div class="hero">
         <img class="hero-logo" src="/static/logo.svg" alt="Yvara AI">
         <div><h1>Hey, ich bin <span class="nm">Yvara AI</span>.</h1>
-        <p class="hint">Dein AI-Coach für Call of Duty. Alles läuft lokal auf deinem PC. Drück oben auf 📞 Call, um direkt mit mir zu reden, oder sag „Coach“ im Discord-Voice.</p></div>
+        <p class="hint">Deine eigene KI: Coach für Call of Duty, Chat für alles und im Studio Videos, Bilder und Dateien. Alles läuft lokal auf deinem Computer. Drück oben auf 📞 Call, um direkt mit mir zu reden, oder sag „Coach“ im Discord-Voice.</p></div>
       </div>
       <div id="healthBox" class="healthbox hidden">
         <div class="hb-head"><b>⚠️ Das funktioniert gerade nicht</b><button class="small" id="healthRecheck">Nochmal prüfen</button></div>
@@ -331,6 +332,35 @@
       In SnD startet der Bomben-Timer automatisch, wenn jemand „geplantet“ oder „Bombe liegt“ callt. Wiederkehrende Gegner-Wege aus euren Calls und der Minimap sagt Yvara AI live an und merkt sie sich pro Gegner und Map.</p>
     </div>
 
+    <div class="tab hidden" id="tab-studio">
+      <div class="hero"><img class="hero-logo" src="/static/logo.svg" alt=""><div><h1>Studio</h1>
+        <p class="hint">Sag, was erledigt werden soll: Videos schneiden, Bilder bearbeiten oder erzeugen, Dateien finden, etwas recherchieren. Alles läuft auf diesem Computer. Deine Originale bleiben immer erhalten.</p></div></div>
+      <div id="stuDrop" class="studrop">
+        <textarea id="stuText" rows="3" aria-label="Auftrag" placeholder="z. B. „Schneide die ersten 10 Sekunden weg, mach es im Hochformat und setz Untertitel rein“"></textarea>
+        <div id="stuFiles" class="stufiles"></div>
+        <div class="row"><button id="stuGo">Loslegen</button>
+          <button class="ghost" id="stuAttach" type="button">📎 Dateien anhängen</button><input type="file" id="stuFile" multiple hidden>
+          <span class="hint">oder Dateien hierher ziehen</span></div>
+      </div>
+      <div id="stuQuick" class="stuquick hidden" aria-label="Schnell-Knöpfe"></div>
+      <div class="row between"><h3 class="sec">Aufträge</h3><button class="ghost small" id="stuOpen">📂 Ordner mit Ergebnissen</button></div>
+      <div id="stuJobs" class="stujobs"></div>
+      <h3 class="sec">Gelernte Skills</h3>
+      <p class="hint">Sag „Lern, wie man …“ oder schick einen YouTube-Link dazu. Yvara AI schreibt sich daraus eine Anleitung, übt sie und verbessert sie mit deinem Feedback.</p>
+      <div class="row"><input id="skTopic" class="grow" aria-label="Was soll sie lernen?" placeholder="z. B. gute Thumbnails gestalten (oder ein YouTube-Link mit Thema)"><button id="skLearn">🎓 Lernen</button></div>
+      <ul id="skList" class="mems pl"></ul>
+      <details class="single"><summary>Was sie sich aus deinem Feedback gemerkt hat</summary><ul id="stuRules" class="mems"></ul></details>
+      <h3 class="sec">Bilder und Videos erzeugen</h3>
+      <div id="stuGen"></div>
+      <h3 class="sec">Zugriff auf diesen Computer</h3>
+      <label class="toggle"><input type="checkbox" id="stuPc"> Yvara AI darf in diesen Ordnern suchen und lesen, auf den Bildschirm schauen und Programme öffnen</label>
+      <div id="stuFolders" class="row"></div>
+      <div class="row"><input id="stuFolder" class="grow" aria-label="Anderer Ordner" placeholder="Anderer Ordner, z. B. D:\Clips"><button class="ghost" id="stuFolderAdd">Freigeben</button></div>
+      <div class="privacy">Verschieben, Umbenennen, Löschen, Öffnen und jede Internet-Recherche fragt dich vorher. Gelöscht wird nur in den Papierkorb. Befehle ausführen kann sie nicht.</div>
+      <h3 class="sec">Andere mitnutzen lassen</h3>
+      <label class="toggle"><input type="checkbox" id="stuGuest"> Auf deinem Discord-Server darf jeder mit „@Yvara AI mach ein Bild von …“ Bilder erzeugen lassen</label>
+      <p class="hint">Schreiben können andere dort schon jetzt mit ihr, solange Yvara AI bei dir läuft. An deine Dateien und deinen Computer kommt über Discord niemand.</p>
+    </div>
     <div class="tab hidden" id="tab-workshop">
       <div class="hero"><img class="hero-logo" src="/static/logo.svg" alt=""><div><h1>Werkstatt</h1>
         <p class="hint">Bau Yvara AI eigene Funktionen ein, ohne auf ein Update zu warten. Beschreib, was du willst, und die KI schreibt einen Entwurf. Oder nimm eine Vorlage und ändere sie selbst. Updates lassen deine Funktionen in Ruhe.</p></div></div>
@@ -529,8 +559,10 @@
         <p>Frag <span class="nm">Yvara AI</span> was du willst. Halte 🎙️ gedrückt, um zu sprechen.</p>
       </div>
     </section>
+    <div id="chatFiles" class="stufiles"></div>
     <form class="composer" id="composer">
       <button type="button" id="micBtn" class="mic" title="Gedrückt halten zum Sprechen">🎙️</button>
+      <button type="button" id="chatAttach" class="mic" title="Datei anhängen">📎</button><input type="file" id="chatFile" multiple hidden>
       <textarea id="input" rows="1" placeholder="Nachricht an Yvara AI …"></textarea>
       <button type="submit" class="send">➤</button>
     </form>
@@ -569,5 +601,6 @@
 </div>
 <script src="/static/app.js"></script>
 <script src="/static/v1.js"></script>
+<script src="/static/studio.js"></script>
 </body>
 </html>

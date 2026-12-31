@@ -20,6 +20,8 @@ pynput>=1.7.7                 # Push-to-Talk-Hotkey (Windows + macOS)
 yt-dlp[default]>=2025.1.1               # Lern-Modus: VODs / Videos laden
 pyyaml>=6.0
 python-dotenv>=1.0
+send2trash>=1.8             # Studio: Löschen geht immer in den Papierkorb
+pypdf>=5.0                    # Studio: PDFs lesen
 psutil>=5.9                   # Gaming-Modus: erkennt laufendes Call of Duty
 pywebview>=5.3; sys_platform == "win32"   # echtes App-Fenster (WebView2) ohne Konsole
 onnx-asr[hub]>=0.12           # Spracherkennung Parakeet v3 (DE/EN) auf der CPU, spart Grafikspeicher

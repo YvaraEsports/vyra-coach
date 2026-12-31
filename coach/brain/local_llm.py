@@ -447,9 +447,9 @@ class LocalLLM:
         return None
 
     async def ask(self, system: str, content: list | str, *, deep: bool = False, schema: dict | None = None,
-                  max_tokens: int | None = None, effort: str | None = None) -> Any:
+                  max_tokens: int | None = None, effort: str | None = None, schema_in_prompt: bool = True) -> Any:
         sys_text = system
-        if schema:
+        if schema and schema_in_prompt:  # False: Das Format steht schon im Text, Ollama erzwingt es ohnehin
             sys_text += ("\n\nRespond ONLY with one JSON object matching this JSON schema, no other text:\n"
                          + json.dumps(schema, ensure_ascii=False))
         if self.provider == "ollama":
