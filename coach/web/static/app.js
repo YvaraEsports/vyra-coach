@@ -439,7 +439,8 @@ async function loadLibrary() {
   $("#alStatus").textContent = al.running ? `🎓 läuft · ${al.message || ""} · ${al.videos || 0} Videos · ${al.ideas || 0} eigene Taktiken`
     : (al.message ? `Fortbildung: ${al.message} (${al.videos || 0} Videos)` : "");
   $("#alQueue").innerHTML = (lib.queue || []).slice(0, 15).map((q) => `<li><span>${q.status === "queued" ? "⏳" : q.status === "running" ? "▶" : q.status === "done" ? "✅" : "⚠️"} ${esc(q.title || q.url)}</span></li>`).join("");
-  $("#alIdeas").innerHTML = (lib.ideas || []).map((i) => md(`**${i.name}** (${i.mode}, ${i.map})\n${i.data.concept || ""}\n- Setup: ${i.data.setup || ""}\n- Warum es zu uns passt: ${i.data.why_it_fits_us || ""}`)).join("") || "Noch keine.";
+  $("#alIdeas").innerHTML = (lib.ideas || []).map((i) => md(`**${i.name}** (${i.mode}, ${i.map})\n${i.data.concept || ""}\n- Setup: ${i.data.setup || ""}\n- Warum es zu uns passt: ${i.data.why_it_fits_us || ""}`)
+    + `<div class="row idrate"><small class="hint">Im Match probiert?</small><button class="ghost small" data-id="${i.id}" data-w="1">✓ Hat geklappt${i.worked ? " (" + i.worked + ")" : ""}</button><button class="ghost small" data-id="${i.id}" data-w="0">✕ Hat nicht geklappt${i.failed ? " (" + i.failed + ")" : ""}</button></div>`).join("") || "Noch keine.";
   $("#playbooks").innerHTML = Object.entries(lib.playbooks || {}).map(([mode, pb]) =>
     md(`### ${mode}\n${pb.summary || ""}\n` + Object.entries(PB_TITLES).map(([k, t]) => (pb[k] || []).slice(0, 4).map((x) => `- **${t}:** ${x}`).join("\n")).join("\n"))).join("") || "Noch keine – starte eine Lern-Session.";
   $("#lessons").innerHTML = "";

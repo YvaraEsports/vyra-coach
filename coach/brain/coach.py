@@ -832,7 +832,8 @@ class Coach:
                  len(utt.audio) / 16000)
         if self.studier and utt.source == "loopback":
             self.studier.feed_transcript(tr.text)
-        self.emit("heard", text=tr.text, lang=lang, source=utt.source)
+        if hasattr(self, "emit"):
+            self.emit("heard", text=tr.text, lang=lang, source=utt.source)
         if self.cfg.get_path("audio.log_comms", True):
             self.db.add_comms(self.match_id, utt.source, lang, tr.text)
             self._check_comms_tilt(lang)

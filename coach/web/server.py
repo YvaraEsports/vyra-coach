@@ -294,6 +294,9 @@ class WebUI:
         r.add_post("/api/speech/vocab", self.speech_vocab)
         r.add_post("/api/speech/practice", self.speech_practice)
         r.add_post("/api/speech/choose", self.speech_choose)
+        from .v1_routes import V1Routes
+
+        self.v1 = V1Routes(self)  # Selbstlernen, Werkstatt, Team-Werkzeuge, Sicherungen
 
     async def start(self, port: int) -> None:
         runner = web.AppRunner(self.app)
@@ -532,6 +535,8 @@ class WebUI:
                     "text": f"schaut: {st.get('title') or '…'} ({int((st.get('progress') or 0) * 100)} %)"}
         if al.get("running"):
             return {"on": True, "kind": "fortbildung", "text": al.get("message") or "läuft"}
+        if getattr(c, "learner", None) and c.learner.busy:
+            return {"on": True, "kind": "selbst", "text": c.learner.busy}
         if self._speech_busy:
             return {"on": True, "kind": "sprechen", "text": "Sprechtraining"}
         for name, proc in list(self._vt_procs.items()):

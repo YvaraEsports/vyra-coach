@@ -335,3 +335,19 @@ details.single summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
 .healthbox li.warn b { color: #ffd84a; }
 .healthbox li.err b { color: var(--bad); }
 @keyframes hbIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+
+/* 1.0: Selbstlernen, Werkstatt, Sicherungen */
+.slgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 0 20px; }
+.slgrid > div { min-width: 0; }
+.slscroll { max-height: 260px; overflow-y: auto; }
+.slbars { display: flex; align-items: flex-end; gap: 2px; height: 70px; margin-top: 12px; border-bottom: 1px solid var(--line); }
+.slbars i { flex: 1; max-width: 28px; background: var(--accent); border-radius: 3px 3px 0 0; }
+.slbars i:hover { background: var(--accent2); }
+.slaxis { margin: 2px 0 8px; }
+textarea.code { font: 13px/1.55 ui-monospace, "Cascadia Code", Consolas, Menlo, monospace; white-space: pre; overflow: auto; tab-size: 4; }
+.pl li { align-items: center; flex-wrap: wrap; }
+.plbtn { display: flex; gap: 6px; flex: none; }
+dialog.ask { background: var(--bg2); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius); padding: 22px 24px; max-width: 520px; width: calc(100% - 32px); }
+dialog.ask::backdrop { background: rgba(0, 0, 0, .55); }
+dialog.ask p { white-space: pre-line; overflow-wrap: anywhere; color: var(--muted); }
+.idrate { margin: 0 0 14px; }
