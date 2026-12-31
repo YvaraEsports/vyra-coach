@@ -6,7 +6,7 @@ import logging
 import os
 import time
 
-from .audio.output import DiscordPlayer, LocalPlayer, Voice
+from .audio.output import DiscordPlayer, LocalPlayer, Voice, VoiceRouter
 from .audio.tts import TTS
 from .brain.coach import Coach
 from .brain.knowledge import Knowledge
@@ -101,6 +101,14 @@ async def run(cfg, use_discord: bool = True, use_vision: bool = True, use_audio:
     if bot:
         bot.coach = coach
         coach.bot = bot
+    teamspeak = None
+    try:
+        from .teamspeak.bot import TeamSpeakBot
+
+        teamspeak = coach.teamspeak = TeamSpeakBot(cfg, coach, utter_q)
+    except ImportError as e:  # Paket noch nicht nachinstalliert: der Rest der App läuft trotzdem
+        log.warning("TeamSpeak nicht verfügbar: %s", e)
+    router = voice.player = VoiceRouter(player, teamspeak.player if teamspeak else None)
     if audio_problem:
         coach.startup_problems["audio"] = audio_problem
 
@@ -148,6 +156,8 @@ async def run(cfg, use_discord: bool = True, use_vision: bool = True, use_audio:
     async def utter_worker() -> None:
         while True:
             utt = await utter_q.get()
+            if heard_twice(coach, utt):
+                continue
             try:
                 await coach.handle_utterance(utt)
             except Exception as e:
@@ -256,6 +266,8 @@ async def run(cfg, use_discord: bool = True, use_vision: bool = True, use_audio:
             open_app(f"http://127.0.0.1:{port}/?v={__import__('coach').__version__}", bool(cfg.get_path("web.app_window", True)),
                      str(cfg.get_path("web.app_browser", "chrome")))
     log.info("%s ist bereit. Team: %s", coach.name, coach.team.name)
+    if teamspeak and cfg.get_path("teamspeak.auto_connect", False) and cfg.get_path("teamspeak.address"):
+        tasks.append(asyncio.create_task(teamspeak_autostart(teamspeak)))
 
     try:
         token = (cfg.get("discord_token") or "").strip()
@@ -263,12 +275,12 @@ async def run(cfg, use_discord: bool = True, use_vision: bool = True, use_audio:
             ok = await start_discord(bot, token, cfg, coach)
             if ok:
                 return
-            voice.player = LocalPlayer()  # Discord ging nicht – Yvara AI läuft trotzdem weiter (Chat-App, Lernen …)
+            router.base = LocalPlayer()  # Discord ging nicht – Yvara AI läuft trotzdem weiter (Chat-App, Lernen …)
             await asyncio.Event().wait()
         else:
             if bot:
                 log.warning("DISCORD_TOKEN fehlt in .env – Discord aus, nur Chat-Oberfläche + lokale Ausgabe.")
-                voice.player = LocalPlayer()
+                router.base = LocalPlayer()
             if use_console:
                 await console(coach)
             else:
@@ -276,9 +288,28 @@ async def run(cfg, use_discord: bool = True, use_vision: bool = True, use_audio:
     finally:
         if audio_in:
             audio_in.stop()
+        if teamspeak:
+            await teamspeak.disconnect()
         for t in tasks:
             t.cancel()
         ollama_service.stop()  # nur falls Yvara AI Ollama selbst gestartet hat
+
+
+async def teamspeak_autostart(ts) -> None:
+    from .teamspeak.client import TeamSpeakError
+
+    try:
+        await ts.connect(keep_trying=True)
+    except TeamSpeakError as e:
+        log.warning("TeamSpeak: %s", e)
+
+
+def heard_twice(coach, utt) -> bool:
+    """In TeamSpeak hört Yvara AI jeden direkt. Hört sie gleichzeitig dein Mikro oder den PC-Ton mit, käme jeder Satz
+    doppelt an. Push-to-Talk ist nur für sie gedacht und zählt immer."""
+    ts = getattr(coach, "teamspeak", None)
+    return (utt.source in ("mic", "loopback") and not utt.ptt and ts is not None and ts.hears_people
+            and not in_discord_voice(coach))
 
 
 def in_discord_voice(coach) -> bool:

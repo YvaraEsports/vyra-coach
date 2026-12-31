@@ -27,7 +27,7 @@ REQ_STAMP = ROOT / "data" / "requirements.sha"
 # Wird nie überschrieben oder gelöscht
 PROTECTED = (".env", "config.yaml", ".venv", ".git", "data/teams", "data/library", "data/voices", "data/tts_cache",
              "data/study_videos", "data/app_window", "data/logs", "data/active_team.txt", "data/installed_version.json", "data/requirements.sha", "reports",
-             "data/learning", "data/plugins", "data/backups", "data/caster", "data/restore.json", "data/knowledge/maps.yaml")
+             "data/learning", "data/plugins", "data/backups", "data/caster", "data/restore.json", "data/knowledge/maps.yaml", "data/teamspeak_identity.txt")
 
 
 def _protected(rel: str) -> bool:

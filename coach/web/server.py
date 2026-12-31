@@ -507,6 +507,7 @@ class WebUI:
             "brain": await c.brain_status(),
             "discord_error": getattr(c, "discord_error", ""),
             "discord": self._discord_status(),
+            "teamspeak": c.teamspeak.status() if getattr(c, "teamspeak", None) else None,
             "name": c.name,
             "team": c.team.info(),
             "teams": c.teams.list(),
@@ -1168,7 +1169,7 @@ class WebUI:
 
     async def watch_preview(self, _req):
         c = self.coach
-        frame = c.last_frame
+        frame = c._watch_frame() if str(c.watch.get("source") or "").startswith("stream:teamspeak:") else c.last_frame
         if frame is None and c.capture is not None:
             try:
                 frame = await asyncio.to_thread(c.capture.grab)

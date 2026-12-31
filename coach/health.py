@@ -81,6 +81,14 @@ async def check(coach) -> list[dict]:
                           "Internet prüfen. Klappt es nach einer Minute nicht, Yvara AI neu starten. In der Konsole steht, "
                           "warum Discord abgelehnt hat.", "warn"))
 
+    # --- TeamSpeak
+    ts = getattr(coach, "teamspeak", None)
+    if ts is not None and (ts.wanted or ts.client.connected):
+        why = ts.status()["error"]
+        if why and not ts.connecting:
+            out.append(_p("teamspeak", f"TeamSpeak: {why.rstrip('.')}.",
+                          "In Einstellungen → TeamSpeak Adresse, Passwort und Channel prüfen.", "warn"))
+
     # --- Bild beim Zuschauen
     if getattr(coach, "watch", {}).get("on") and hasattr(coach, "watch_seeing"):
         ok, why = coach.watch_seeing()
@@ -88,6 +96,9 @@ async def check(coach) -> list[dict]:
             src = str(coach.watch.get("source") or "")
             fix = ("Prüf, ob der Kanal gerade live ist und richtig geschrieben ist. Twitch hat 2–5 Sekunden Verzögerung."
                    if src.startswith("twitch:") else
+                   "Die Person muss in TeamSpeak 6 ihren Bildschirm übertragen und Yvara AI das Zuschauen erlauben. Kommt "
+                   "trotzdem nichts: in Einstellungen → TeamSpeak einen STUN-Server eintragen."
+                   if src.startswith("stream:teamspeak:") else
                    "Das Fenster (z. B. die Discord-Übertragung) offen und sichtbar lassen, nicht minimieren. Ist das Bild "
                    "schwarz: in Discord Einstellungen → Erweitert → Hardwarebeschleunigung aus, oder im Tab Match als "
                    "Quelle den ganzen Bildschirm wählen. Discord-Übertragungen direkt kann ein Bot nicht sehen.")
