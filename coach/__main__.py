@@ -91,7 +91,8 @@ def main() -> None:
     _no_console_output()
     ap = argparse.ArgumentParser(prog="coach", description="Yvara AI – Coach")
     ap.add_argument("command", nargs="?", default="run",
-                    choices=["run", "local", "calibrate", "devices", "test-tts", "test-mic", "test-capture", "update", "shortcut", "app", "desktop"])
+                    choices=["run", "local", "calibrate", "devices", "test-tts", "test-mic", "test-capture", "update", "shortcut", "app", "desktop",
+                             "ollama-aus"])
     ap.add_argument("--config", default=None)
     ap.add_argument("--no-vision", action="store_true")
     ap.add_argument("--no-audio", action="store_true")
@@ -161,6 +162,13 @@ def main() -> None:
             print("Update installiert:" if res.get("updated") else "Schon aktuell:", res.get("message", ""))
         except Exception as e:
             print(f"Update fehlgeschlagen: {e} (Repo '{cfg.get_path('update.repo')}' erreichbar? Bei privatem Repo GITHUB_TOKEN in .env)")
+    elif a.command == "ollama-aus":
+        # Ollama sofort beenden und den Autostart abschalten (läuft danach nur noch mit Yvara AI)
+        from .brain import ollama_service
+
+        done = ollama_service.block_autostart()
+        ollama_service.kill_all_ollama()
+        print("Ollama beendet." + (" Autostart abgeschaltet: " + ", ".join(done) if done else " Kein Autostart gefunden."))
     elif a.command == "shortcut":
         from .desktop import create_shortcut
 

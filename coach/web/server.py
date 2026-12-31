@@ -27,7 +27,7 @@ SETTINGS = {
     "callouts.enabled": bool, "capture.vision_interval_s": float, "audio.push_to_talk_key": str,
     "llm.provider": str, "llm.local_model": str, "llm.base_url": str, "llm.local_vision": bool,
     "coaching_mode": str, "tts.xtts_voice": str, "tts.xtts_voice_en": str, "tts.same_voice": bool, "coach.vibe": str, "coach.roast_level": int, "autolearn.game": str, "autolearn.autostart": bool,
-    "performance.gaming_mode": str, "performance.game_model": str, "discord.follow_user": str,
+    "performance.gaming_mode": str, "performance.game_model": str, "discord.follow_user": str, "audio.listen": str,
 }
 PREVIEW = {"de": "Hey, ich bin Yvara AI. Rotiert früh zum nächsten Hill, ich halte euch den Rücken frei.",
            "en": "Hey, I'm Yvara AI. Rotate early to the next hill, I've got your back."}
@@ -191,6 +191,9 @@ class WebUI:
         r.add_get("/overlay", self.overlay)
         r.add_get("/api/sync", self.sync_state)
         r.add_post("/api/sync", self.sync_set)
+        r.add_get("/api/knowledge", self.knowledge_state)
+        r.add_post("/api/knowledge", self.knowledge_set)
+        r.add_post("/api/knowledge/sync", self.knowledge_sync)
         r.add_get("/api/caster", self.caster_state)
         r.add_post("/api/caster", self.caster_set)
         r.add_get("/api/caster/feed", self.caster_feed)
@@ -198,6 +201,9 @@ class WebUI:
         r.add_post("/api/caster/learn", self.caster_learn)
         r.add_get("/api/caster/preview.jpg", self.caster_preview)
         r.add_post("/api/quit", self.quit)
+        r.add_get("/api/cleanup", self.cleanup_scan)
+        r.add_post("/api/cleanup", self.cleanup_run)
+        r.add_post("/api/listen", self.listen_set)
         r.add_post("/api/window", self.window)
         r.add_get("/api/logs", self.logs)
         r.add_get("/api/sessions", self.sessions)
@@ -359,6 +365,72 @@ class WebUI:
         self.begin_shutdown()
         return web.json_response({"ok": True})
 
+    # -------------------------------------------------------------- Datenschutz: Zuhören + Speicher freigeben
+    def _listen_status(self) -> dict:
+        from ..app import in_discord_voice
+
+        ai = getattr(self.coach, "audio_in", None)
+        return {"mode": str(self.cfg.get_path("audio.listen", "auto") or "auto"),
+                "active": bool(ai is not None and ai.active.is_set()),
+                "manual": bool(getattr(self.coach, "listen_manual", False)),
+                "discord_voice": in_discord_voice(self.coach),
+                "available": ai is not None}
+
+    async def listen_set(self, req):
+        """„🎙️ Zuhören“ in der App an/aus (nur von diesem PC)."""
+        if req.remote not in ("127.0.0.1", "::1"):
+            return web.json_response({"ok": False}, status=403)
+        try:
+            d = json.loads(await req.text() or "{}")
+        except ValueError:
+            d = {}
+        self.coach.listen_manual = bool(d.get("on"))
+        from ..app import listen_wanted
+
+        ai = getattr(self.coach, "audio_in", None)
+        if ai is not None:
+            ai.set_active(listen_wanted(self.cfg, self.coach))
+        return web.json_response({"ok": True, "listen": self._listen_status()})
+
+    async def cleanup_scan(self, req):
+        if req.remote not in ("127.0.0.1", "::1"):
+            return web.json_response({"ok": False}, status=403)
+        from .. import cleanup
+
+        return web.json_response(await asyncio.to_thread(cleanup.scan))
+
+    async def cleanup_run(self, req):
+        """Speicher freigeben / deinstallieren. Braucht die Bestätigung „LÖSCHEN“. Danach beendet sich Yvara AI."""
+        if req.remote not in ("127.0.0.1", "::1"):
+            return web.json_response({"ok": False}, status=403)
+        try:
+            d = json.loads(await req.text() or "{}")
+        except ValueError:
+            d = {}
+        if str(d.get("confirm", "")).strip().upper() not in ("LÖSCHEN", "LOESCHEN", "DELETE"):
+            return web.json_response({"ok": False, "error": "Bitte zur Bestätigung LÖSCHEN eintippen."}, status=400)
+        parts = [str(p) for p in (d.get("parts") or [])]
+        if not parts:
+            return web.json_response({"ok": False, "error": "Nichts ausgewählt."}, status=400)
+        from .. import cleanup
+
+        # Erst alles anhalten, was Dateien offen hält (Lernen, Mikrofon), dann löschen
+        for attr in ("autolearn", "studier"):
+            obj = getattr(self.coach, attr, None)
+            try:
+                if obj is not None and hasattr(obj, "stop"):
+                    obj.stop()
+            except Exception:
+                pass
+        ai = getattr(self.coach, "audio_in", None)
+        if ai is not None:
+            ai.set_active(False)
+        res = await asyncio.to_thread(cleanup.run, parts)
+        log.info("Speicher freigegeben: %s%s", res["freed"], f" ({len(res['errors'])} Teile nicht löschbar)" if res["errors"] else "")
+        self.begin_shutdown()  # Modelle/Programme sind weg – Yvara AI beendet sich sauber
+        res["quit"] = True
+        return web.json_response(res)
+
     def begin_shutdown(self) -> None:
         """Alles sauber beenden: Modelle entladen, Discord trennen, selbst gestartetes Ollama stoppen, Prozess zu."""
         if getattr(self, "_shutting_down", False):
@@ -432,6 +504,7 @@ class WebUI:
             "feed": [{"ts": ts, "text": tx} for ts, tx in c.voice.spoken_log[-30:]],
             "stats": c.stats_text(),
             "learning": self._learning_status(),
+            "listen": self._listen_status(),
         })
 
     def _learning_status(self) -> dict:
@@ -484,6 +557,36 @@ class WebUI:
 
             asyncio.get_running_loop().call_later(1.0, updater.restart_now)
         return web.json_response({"ok": True, "restart": bool(d.get("restart"))})
+
+    # -------------------------------------------------- Wissens-Abgleich
+    def _ksync(self):
+        ks = getattr(self.coach, "knowledge_sync", None)
+        if ks is None:
+            raise web.HTTPServiceUnavailable(text="Wissens-Abgleich ist nicht verfügbar")
+        return ks
+
+    async def knowledge_state(self, _req):
+        return web.json_response({**self._ksync().status(), "ip": lan_ip()})
+
+    async def knowledge_set(self, req):
+        from ..knowledge_sync import SyncError
+
+        d = await req.json()
+        try:
+            await self._ksync().configure(
+                enabled=bool(d["enabled"]) if "enabled" in d else None,
+                host=str(d["host"]) if "host" in d else None, code=str(d["code"]) if "code" in d else None)
+        except SyncError as e:
+            return web.json_response({"ok": False, "error": str(e)}, status=400)
+        return web.json_response({"ok": True, **self._ksync().status()})
+
+    async def knowledge_sync(self, _req):
+        from ..knowledge_sync import SyncError
+
+        try:
+            return web.json_response({"ok": True, **await self._ksync().sync()})
+        except SyncError as e:
+            return web.json_response({"ok": False, "error": str(e)}, status=409)
 
     # ------------------------------------------------------------ Caster
     CASTER_KEYS = {"lang": str, "style": str, "voice": str, "output": str, "source": str, "twitch_channel": str,

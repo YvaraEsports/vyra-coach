@@ -163,6 +163,8 @@ find a setting or says they don't get it; explain step by step in plain words, n
   killfeed area for instant reactions to double/multi kills, "Von Casts lernen" (video, link or transcript).
 - Two devices: the AI runs on the laptop/MacBook; on the gaming PC "Sync" sends picture and/or sound to the laptop
   (each can be switched on/off), or OBS sends the picture via SRT. Twitch also works but has 2-5 s delay.
+- Each device learns on its own. "Wissen abgleichen" (tab Lernen or Sync) exchanges what both have learned, in both
+  directions, over the home network. First time: allow it on both devices in tab Sync, enter address + code on one.
 - Discord: /coach join (comes into your voice channel), /coach leave, /coach watch kanal:<twitch> (watch a player's
   Twitch stream, also from the laptop), /coach unwatch, /coach mode, /match ..., /learn ... . Discord screen shares
   cannot be seen by bots, so watching goes through Twitch or Sync.
