@@ -325,3 +325,13 @@ details.single summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
 @keyframes updSpin { to { transform: rotate(360deg); } }
 @keyframes updGlow { 50% { box-shadow: 0 0 0 7px #36c2ff33; } }
 @keyframes updIn { from { opacity: .4; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+/* Selbst-Check */
+.healthbox { margin: 12px 0; padding: 12px 16px; border-radius: var(--radius); background: var(--bg2);
+  border: 1px solid var(--bad); animation: hbIn .25s ease-out; }
+.healthbox .hb-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.healthbox ul { margin: 8px 0; padding-left: 18px; }
+.healthbox li { margin: 6px 0; }
+.healthbox li.warn b { color: #ffd84a; }
+.healthbox li.err b { color: var(--bad); }
+@keyframes hbIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
