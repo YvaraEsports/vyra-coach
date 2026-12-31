@@ -754,6 +754,7 @@ def test_audio_device_with_bad_format_does_not_crash(monkeypatch, caplog):
     monkeypatch.setitem(sys.modules, "sounddevice", None)
     cfg = SimpleNamespace(get_path=lambda k, d=None: d)
     inp = ai.AudioInput(cfg, _a.new_event_loop(), _a.Queue())
+    inp.active.set()
     with caplog.at_level("ERROR"):
         inp._run("loopback", None)
     assert "lässt sich nicht öffnen" in caplog.text
@@ -793,6 +794,7 @@ def test_audio_device_reconnects_after_dropout(monkeypatch):
     monkeypatch.setattr(ai.time, "sleep", lambda s: None)
     cfg = SimpleNamespace(get_path=lambda k, d=None: d)
     inp = ai.AudioInput(cfg, _a.new_event_loop(), _a.Queue())
+    inp.active.set()
     inp._run("loopback", None)
     assert calls["open"] == 2
 
@@ -922,6 +924,7 @@ def _fake_windows_audio(monkeypatch, pa_kwargs=None):
     srcs = [{"type": "mic"}, {"type": "loopback"}]
     cfg = SimpleNamespace(get_path=lambda k, d=None: srcs if k == "audio.sources" else d)
     inp = ai.AudioInput(cfg, _a.new_event_loop(), _a.Queue())
+    inp.active.set()
     return ai, inp, holder
 
 
@@ -1346,6 +1349,7 @@ def test_mic_barge_in_callback_while_speaking():
 
     loop = _a.new_event_loop()
     inp = ai.AudioInput(NS(get_path=lambda k, d=None: d), loop, _a.Queue())
+    inp.active.set()
     inp.speaking, inp.muted_until = True, 9e9
     hits = []
     inp.on_barge_in = lambda: hits.append(1)
