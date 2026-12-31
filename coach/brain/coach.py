@@ -752,7 +752,9 @@ class Coach:
                 self.last_lang = lang
                 await self.on_command(tr.text, lang)
             elif self.cfg.get_path("audio.proactive", True) and (looks_like_question(tr.text) or utt.source == "mic"):
-                asyncio.create_task(self._maybe_chime_in(tr.text, lang, utt.source))
+                from .local_llm import background_task
+
+                background_task(self._maybe_chime_in(tr.text, lang, utt.source))  # echte Fragen gehen vor
             return
         self.last_lang = lang
         log.info("Angesprochen (%s): „%s“", utt.source, rest or "…")

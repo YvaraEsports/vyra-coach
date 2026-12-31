@@ -10,10 +10,13 @@ Online-Recherche läuft hier über eine kostenlose DuckDuckGo-Suche als eigenes 
 """
 from __future__ import annotations
 
+import asyncio
+import contextvars
 import html
 import json
 import logging
 import re
+import time
 import urllib.parse
 from typing import Any
 
@@ -98,6 +101,49 @@ async def ddg_search(query: str) -> str:
     if not res:
         return "no results"
     return "\n\n".join(f"{r['title']}\n{r['url']}\n{r['snippet']}" for r in res)
+
+
+# ------------------------------------------------------------------ Vorrang fürs Sprechen
+# Ollama rechnet eine Anfrage nach der anderen. Läuft gerade eine große Hintergrund-Anfrage (Fortbildung: viele Bilder,
+# bis 12000 Wörter), musste deine Frage bisher warten, bis sie fertig war – auf dem MacBook oft 1–3 Minuten, manchmal
+# bis zum Timeout. Jetzt: Hintergrund-Anfragen warten, solange Yvara AI mit dir redet, und eine laufende wird sofort
+# abgebrochen (und später wiederholt), sobald eine Live-Frage kommt.
+_BACKGROUND: contextvars.ContextVar[bool] = contextvars.ContextVar("vyra_llm_background", default=False)
+_FG = {"active": 0, "last": 0.0}
+_BG_INFLIGHT: set = set()  # laufende Hintergrund-Anfragen, die eine Live-Frage sofort abbrechen darf
+FG_QUIET_S = 3.0  # so lange nach einer Live-Antwort bleibt der Hintergrund noch still (Nachfragen kommen oft sofort)
+
+
+def background_task(coro) -> asyncio.Task:
+    """Task starten, dessen KI-Anfragen dem Live-Gespräch den Vortritt lassen (Fortbildung, Einmischen …)."""
+    ctx = contextvars.copy_context()
+    ctx.run(_BACKGROUND.set, True)
+    return asyncio.create_task(coro, context=ctx)
+
+
+def is_background() -> bool:
+    return _BACKGROUND.get()
+
+
+def foreground_busy() -> bool:
+    return _FG["active"] > 0 or time.time() - _FG["last"] < FG_QUIET_S
+
+
+async def wait_for_foreground() -> None:
+    """Hintergrund wartet, bis gerade keine Live-Frage läuft."""
+    while foreground_busy():
+        await asyncio.sleep(0.3)
+
+
+def _foreground_start() -> None:
+    _FG["active"] += 1
+    for task in list(_BG_INFLIGHT):  # Verbindung schließen -> Ollama hört sofort auf zu rechnen
+        task.cancel()
+
+
+def _foreground_end() -> None:
+    _FG["active"] -= 1
+    _FG["last"] = time.time()
 
 
 class ThinkFilter:
@@ -242,6 +288,17 @@ class LocalLLM:
             body["think"] = False
         if schema:
             body["format"] = schema
+        fg = not is_background()
+        if fg:
+            _foreground_start()
+        try:
+            async for piece in self._native_stream_once(body):
+                yield piece
+        finally:
+            if fg:
+                _foreground_end()
+
+    async def _native_stream_once(self, body: dict):
         for attempt in range(2):
             flt, got, reason = ThinkFilter(), False, None
             try:
@@ -291,9 +348,30 @@ class LocalLLM:
 
     async def _native_text(self, system: str, content: list | str, *, max_tokens: int,
                            schema: dict | None = None) -> str:
-        parts = [p async for p in self._native_stream(system, content, max_tokens=max_tokens, schema=schema,
-                                                       temperature=0.3 if schema else 0.6)]
-        return "".join(parts).strip()
+        temp = 0.3 if schema else 0.6
+        if not is_background():
+            parts = [p async for p in self._native_stream(system, content, max_tokens=max_tokens, schema=schema,
+                                                           temperature=temp)]
+            return "".join(parts).strip()
+        for attempt in range(6):  # Hintergrund: bei jeder Live-Frage abbrechen und danach neu anfangen
+            await wait_for_foreground()
+
+            async def collect() -> str:
+                return "".join([p async for p in self._native_stream(system, content, max_tokens=max_tokens,
+                                                                     schema=schema, temperature=temp)])
+
+            task = asyncio.ensure_future(collect())
+            _BG_INFLIGHT.add(task)
+            try:
+                return (await asyncio.shield(task)).strip()
+            except asyncio.CancelledError:
+                if not task.cancelled():  # wir selbst wurden abgebrochen (z. B. Lernen gestoppt)
+                    task.cancel()
+                    raise
+                log.debug("Hintergrund-KI pausiert – Live-Frage hat Vorrang (Versuch %d)", attempt + 1)
+            finally:
+                _BG_INFLIGHT.discard(task)
+        return ""
 
     async def ensure_model(self, model: str | None = None) -> bool:
         """Ollama: fehlt das eingestellte Modell, lädt Yvara AI es selbst herunter (wie 'ollama pull')."""
@@ -334,6 +412,16 @@ class LocalLLM:
         return False
 
     async def _post(self, body: dict) -> dict | None:
+        if is_background():
+            await wait_for_foreground()
+            return await self._post_once(body)
+        _foreground_start()
+        try:
+            return await self._post_once(body)
+        finally:
+            _foreground_end()
+
+    async def _post_once(self, body: dict) -> dict | None:
         self.last_status = 0
         if self.provider == "ollama":
             body.setdefault("options", {})["num_ctx"] = self.num_ctx  # Ollama: größeres Kontextfenster

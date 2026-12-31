@@ -154,7 +154,9 @@ class Studier:
         if kind == "url" and ("twitch.tv/" in ref and "/videos/" not in ref or "/live" in ref):
             coro.close()
             coro = self._run_live(ref, title, mode_hint, note)
-        self.task = asyncio.create_task(self._guard(coro))
+        from ..brain.local_llm import background_task
+
+        self.task = background_task(self._guard(coro))  # Live-Fragen haben bei der KI Vorrang
         return self.source_id
 
     def stop(self) -> None:
@@ -331,6 +333,9 @@ class Studier:
         part = audio[int(t * 16000): int((t + self.window_s) * 16000)]
         if len(part) < 16000:
             return ""
+        from ..brain.local_llm import wait_for_foreground
+
+        await wait_for_foreground()  # Spracherkennung fürs Video nicht gleichzeitig mit deiner Frage (CPU teilen)
         try:
             segs = await asyncio.to_thread(self.stt.segments_sync, part)
         except Exception as e:
