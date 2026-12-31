@@ -1,6 +1,6 @@
 """Sicherheits-Regeln, technisch erzwungen (nicht nur per Prompt).
 
-1. Netzwerk-Sperre: Yvara AI darf nur zu fest freigegebenen Diensten (Discord, Video-Lernen auf YouTube/Twitch,
+1. Netzwerk-Sperre: Yvara AI darf nur zu fest freigegebenen Diensten (Discord, dein eingetragener TeamSpeak-Server, Video-Lernen auf YouTube/Twitch,
    Modelle von Hugging Face, Updates vom eigenen GitHub-Repo). Claude-API, Edge-Stimmen und Websuche sind
    gesperrt, bis privacy.allow_cloud_ai / allow_cloud_voice / allow_web_search ausdrücklich true ist. Jede andere Adresse wird schon bei der Namensauflösung blockiert und geloggt.
 2. Die KI führt nie freie Befehle oder Code aus. Im Studio (coach/skills) wählt sie nur aus einer festen Liste von
@@ -68,10 +68,11 @@ def host_allowed(host: str | bytes | None) -> bool:
         pass
     if any(h == s or h.endswith("." + s) for s in list(_temporary)):
         return True
-    return h in _video_cdn or any(h == s or h.endswith("." + s) for s in ALLOWED_SUFFIXES + _extra)
+    return h in _video_cdn or h in _teamspeak or any(h == s or h.endswith("." + s) for s in ALLOWED_SUFFIXES + _extra)
 
 
 _video_cdn: set[str] = set()
+_teamspeak: set[str] = set()
 _temporary: list[str] = []
 
 
@@ -104,6 +105,14 @@ def allow_video_cdn(info: dict) -> list[str]:
     if new:
         log.info("🔒 Twitch-Video-Server freigegeben: %s", ", ".join(new))
     return new
+
+
+def allow_teamspeak(host: str) -> None:
+    """Den TeamSpeak-Server freigeben, den der Nutzer selbst eingetragen hat (genau diese Adresse, keine Unteradressen)."""
+    h = str(host or "").strip().rstrip(".").lower()
+    if h and h not in _teamspeak:
+        _teamspeak.add(h)
+        log.info("🔒 TeamSpeak-Server freigegeben: %s", h)
 
 
 def _guarded_getaddrinfo(host, *args, **kwargs):

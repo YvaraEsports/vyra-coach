@@ -855,7 +855,7 @@ class _FakeStream:
         import numpy as np
 
         self.reads += 1
-        if self.reads > 3:
+        if self.reads > 3 and len(self.owner.opened) >= 2:  # erst stoppen, wenn beide Aufnahmen laufen
             self.owner.inp._stop.set()
         return np.zeros(n * self.ch, dtype=np.float32).tobytes()
 
@@ -915,7 +915,7 @@ def _fake_windows_audio(monkeypatch, pa_kwargs=None):
 
     def make_pa():
         pa = _FakePA(**pa_kwargs)
-        holder["pa"] = pa
+        holder["pa"], pa.inp = pa, holder.get("inp")  # schon vor dem Start der Aufnahme-Threads gesetzt
         return pa
 
     monkeypatch.setitem(sys.modules, "pyaudiowpatch", SimpleNamespace(PyAudio=make_pa, paWASAPI=13, paFloat32=1))
@@ -925,6 +925,7 @@ def _fake_windows_audio(monkeypatch, pa_kwargs=None):
     cfg = SimpleNamespace(get_path=lambda k, d=None: srcs if k == "audio.sources" else d)
     inp = ai.AudioInput(cfg, _a.new_event_loop(), _a.Queue())
     inp.active.set()
+    holder["inp"] = inp
     return ai, inp, holder
 
 

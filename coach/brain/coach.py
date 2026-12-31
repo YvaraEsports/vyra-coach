@@ -187,6 +187,10 @@ def detect_intent(text: str) -> str | None:
 OWN_VOD_RE = re.compile(r"\b(unser(em|en|e)? (team|match|scrim|spiel|stream)|das (sind|bin) (wir|ich)|wir spielen|ich spiele|"
                         r"our (team|match|scrim|stream)|that'?s (us|me)|we play|i play)\b")
 
+# Textchat von beliebigen Server-Mitgliedern: darf fragen, aber nichts dauerhaft speichern und keine eigenen Funktionen nutzen
+GUEST_SOURCES = ("discord", "teamspeak")
+
+
 class Coach:
     def __init__(self, cfg, llm: LLM, teams, knowledge: Knowledge, voice, notify: Notify | None = None,
                  capture=None, hud=None, stt=None) -> None:
@@ -211,6 +215,7 @@ class Coach:
         self._last_tend_check = 0.0
         if cfg.get_path("coach.start_in_talk", True):  # jeder Start beginnt im Konversations-Modus
             cfg["coaching_mode"] = "talk"
+        self.teamspeak = None  # teamspeak.bot.TeamSpeakBot, wird von app.py gesetzt
         self.watch = {"on": False, "source": "", "since": 0.0, "comment": False}
         self.watch_log: list[tuple[float, str]] = []  # was Yvara AI beim Zuschauen gesehen hat
         self.match_id: int | None = None
@@ -926,9 +931,20 @@ class Coach:
 
     async def on_command(self, text: str, lang: str) -> None:
         vcmd = detect_voice_cmd(text)
-        if vcmd and getattr(self, "join_voice", None):
+        ts = getattr(self, "teamspeak", None)
+        ts_cmd = ts.voice_cmd(text, vcmd) if ts is not None else None
+        if ts_cmd == "join":
+            await ts.join_by_voice(lang)
+            return
+        if ts_cmd == "leave" or vcmd and getattr(self, "join_voice", None):
             try:
-                if vcmd == "join":
+                if ts_cmd == "leave":
+                    log.info("Sprachbefehl: TeamSpeak verlassen („%s“)", text)
+                    self.voice.queue.clear_below(3)
+                    self.say(t("bye", lang), priority=2, max_age=10, lang=lang)
+                    await self._wait_quiet(6.0)  # erst verabschieden, dann raus
+                    await ts.disconnect()
+                elif vcmd == "join":
                     await self.join_voice()
                 elif getattr(self, "leave_voice", None):
                     log.info("Sprachbefehl: Voice-Channel verlassen („%s“)", text)
@@ -967,6 +983,9 @@ class Coach:
             return
         if self.WATCH_OFF_RE.search(n_txt) and hasattr(self, "set_watch"):
             self.set_watch(False)
+            return
+        if self.TS_WATCH_RE.search(n_txt) and getattr(self, "teamspeak", None) is not None:
+            self._spawn(self.watch_teamspeak(n_txt, lang))
             return
         tw = self.TWITCH_WATCH_RE.search(n_txt)
         if tw and hasattr(self, "watch_twitch"):
@@ -1374,6 +1393,43 @@ class Coach:
             self._spawn_confirm_watch()  # sagt danach ehrlich, ob ein Bild kommt
         return self.watch
 
+    TS_WATCH_RE = re.compile(r"\b(schau|guck|watch)\w*\b.*\b(teamspeak\w*|team speak|ts ?[36]?)\b")
+
+    async def watch_teamspeak(self, text: str, lang: str) -> None:
+        """„Coach, schau Max im TeamSpeak zu“: Bildschirmübertragung aus TeamSpeak 6 anschauen."""
+        from ..teamspeak.client import TeamSpeakError
+
+        ts = self.teamspeak
+        names = [s["person"] for s in ts.streams.list()]
+        who = next((n for n in names if _norm(n) and _norm(n) in text), names[0] if len(names) == 1 else "")
+        try:
+            if len(names) > 1 and not who:
+                raise TeamSpeakError("es übertragen mehrere: " + ", ".join(names) + ". Sag den Namen dazu")
+            who = await ts.watch(who)
+            self.say(f"Okay, ich schaue bei {who} zu, Moment." if lang == "de" else f"Okay, watching {who}, one sec.",
+                     priority=2, lang=lang)
+            self._spawn_confirm_watch()  # sagt danach ehrlich, ob ein Bild kommt
+        except TeamSpeakError as e:
+            log.warning("Zuschauen in TeamSpeak: %s", e)
+            self.say(f"Zuschauen geht nicht: {e}." if lang == "de" else "I can't watch a TeamSpeak stream right now.",
+                     priority=2, max_age=15, lang=lang)
+
+    def use_teamspeak_picture(self, person: str) -> None:
+        """Bild fürs Zuschauen kommt jetzt aus der TeamSpeak-Übertragung dieser Person."""
+        from ..vision.feeds import FeedManager, FeedSpec
+
+        if self.feeds is None:
+            self.feeds = FeedManager()
+        self.feeds.set([sp for sp in self.feeds.specs if sp.kind != "teamspeak"] + [FeedSpec(person, "teamspeak", person)])
+        self.watch.update(on=True, source=f"stream:teamspeak:{person}", since=time.time())
+        self.watch_log.clear()
+
+    def _drop_teamspeak_picture(self) -> None:
+        if str(self.watch.get("source") or "").startswith("stream:teamspeak:"):
+            self.watch["source"] = ""
+            self.feeds.set([sp for sp in self.feeds.specs if sp.kind != "teamspeak"])
+            self._spawn(self.teamspeak.streams.stop())
+
     def _watch_frame(self):
         """Bild zum Zuschauen: eigener Bildschirm oder (ohne Bildschirm, z. B. MacBook) Twitch-/Stream-Feeds."""
         src = str(self.watch.get("source") or "")
@@ -1385,6 +1441,8 @@ class Coach:
                 f = self.feeds.frame(next((sp.player for sp in self.feeds.specs if str(sp.ref).lower() == src[7:].lower()), ""))
                 if f is not None:
                     return f
+            if src.startswith("stream:teamspeak:"):
+                return self.feeds.frame(src.split(":", 2)[2])
             live = {k: v for k, v in frames.items() if v is not None}
             if len(live) == 1:
                 return next(iter(live.values()))
@@ -1406,7 +1464,9 @@ class Coach:
             return False, f"Bildfehler: {e}"
         if frame is None:
             return False, ("vom Twitch-Kanal kommt kein Bild (Stream offline oder noch am Laden?)"
-                           if src.startswith("twitch:") else "es kommt kein Bild an")
+                           if src.startswith("twitch:") else
+                           f"aus TeamSpeak kommt kein Bild ({self.teamspeak.streams.error or 'noch am Verbinden'})"
+                           if src.startswith("stream:teamspeak:") and self.teamspeak else "es kommt kein Bild an")
         if frame_is_blank(frame):
             return False, "das Bild ist schwarz/leer (Fenster minimiert oder verdeckt?)"
         return True, ""
@@ -1416,7 +1476,8 @@ class Coach:
         if not self.watch.get("on"):
             return ("SCREEN: you are NOT watching any screen or stream right now. Never claim you are watching or saw "
                     "something. If they want you to watch, tell them to switch on Zuschauen in the app (tab Match) "
-                    "or Caster mode - Discord screen shares cannot reach a bot directly.")
+                    "or Caster mode - Discord screen shares cannot reach a bot directly, TeamSpeak 6 screen "
+                    "shares can ('Coach, schau Max im TeamSpeak zu').")
         ok, why = self.watch_seeing()
         if not ok:
             return (f"SCREEN: watching is switched on, but NO picture arrives ({why}). Say honestly that you cannot "
@@ -1447,6 +1508,8 @@ class Coach:
 
     def set_watch(self, on: bool, source: str | None = None, announce: bool = True) -> dict:
         """Bildschirm zeigen: Yvara AI schaut live mit (eigenes Spiel, Discord-Stream eines Mates, Caster-Ansicht)."""
+        if not on or source is not None:
+            self._drop_teamspeak_picture()
         if source is not None and self.capture is not None:
             kind, _, ref = source.partition(":")
             if kind == "window" and ref:
@@ -1876,8 +1939,9 @@ class Coach:
         db.add_chat(session_id, "user", text, lang)
         if len(history) == 0 and source == "chat":
             db.rename_session(session_id, text[:60])
-        custom = await self.custom_command(re.sub(r"^\[[^\]]*\]\s*", "", text) if source.startswith("discord") else text, lang,
-                                           write=source != "discord")
+        guest = source in GUEST_SOURCES
+        custom = await self.custom_command(re.sub(r"^\[[^\]]*\]\s*", "", text) if source.startswith(("discord", "teamspeak")) else text,
+                                           lang, write=not guest)
         if custom is not None:
             custom = custom or ("Erledigt." if lang == "de" else "Done.")
             db.add_chat(session_id, "assistant", custom, lang)
@@ -1920,7 +1984,7 @@ class Coach:
             merged.pop(0)
 
         async def handle_tool(name: str, data: dict) -> str:
-            if source == "discord" and name in ("save_memory", "save_callout"):
+            if guest and name in ("save_memory", "save_callout"):
                 # Schutz vor Gedächtnis-Vergiftung: beliebige Server-Mitglieder dürfen nichts Dauerhaftes speichern
                 return "not allowed: only coach admins (or the app) can save memories/callouts – tell the user briefly"
             if name == "save_memory" and data.get("fact"):
@@ -1930,7 +1994,7 @@ class Coach:
                 ok = self.add_callout(data.get("map", ""), data["name"], data.get("zone", ""),
                                       data.get("aliases") or [], data.get("note", ""), "manual")
                 return "saved" if ok else "no map given"
-            if self.plugins is not None and source != "discord":
+            if self.plugins is not None and not guest:
                 res = await self.plugins.call_tool(name, data)
                 if res is not None:
                     return res
@@ -1939,7 +2003,7 @@ class Coach:
         # Internet nur mit Erlaubnis: Schalter „Online-Recherche“ oder ausdrücklicher Wunsch in dieser Nachricht
         use_web = bool(self.cfg.get_path("web.research", False)) if web is None else bool(web)
         use_web = use_web and self._web_ok()
-        own_tools = self.plugins.tools() if self.plugins is not None and source != "discord" else []
+        own_tools = self.plugins.tools() if self.plugins is not None and not guest else []
         reply = await self.llm.chat(system, merged, web_search=bool(use_web), client_tools=[P.SAVE_MEMORY_TOOL, P.SAVE_CALLOUT_TOOL, *own_tools],
                                     tool_handler=handle_tool)
         if not reply:
@@ -1947,7 +2011,7 @@ class Coach:
         db.add_chat(session_id, "assistant", reply, lang)
         self.last_lang = lang
         self.emit("answer", question=text, reply=reply, lang=lang)
-        if source != "discord":  # Gäste auf dem Discord-Server dürfen das Gedächtnis nicht füttern
+        if not guest:  # Gäste auf dem Discord- oder TeamSpeak-Server dürfen das Gedächtnis nicht füttern
             self.remember_talk(text, reply, lang)
         return reply
 

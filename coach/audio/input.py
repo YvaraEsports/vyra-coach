@@ -29,9 +29,10 @@ BLOCK = 480  # 30 ms
 @dataclass
 class Utterance:
     audio: np.ndarray
-    source: str  # "mic" | "loopback"
+    source: str  # "mic" | "loopback" | "teamspeak"
     ptt: bool    # während Push-to-Talk aufgenommen
     ts: float
+    speaker: str = ""  # wer gesprochen hat (nur TeamSpeak liefert das)
 
 
 def list_devices() -> str:

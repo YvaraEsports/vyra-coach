@@ -75,6 +75,7 @@
       <div class="cards">
         <div class="card" id="cBrain"><span class="ic">🧠</span><div><b>KI</b><small>…</small></div></div>
         <div class="card" id="cDiscord"><span class="ic">🎧</span><div><b>Discord</b><small>…</small></div></div>
+        <div class="card hidden" id="cTeamspeak"><span class="ic">🗣️</span><div><b>TeamSpeak</b><small>…</small></div></div>
         <div class="card" id="cVoice"><span class="ic">🔊</span><div><b>Stimme</b><small>…</small></div></div>
         <div class="card ok" id="cPrivacy"><span class="ic">🔒</span><div><b>Privat</b><small>Nichts geht ins Internet</small></div></div>
       </div>
@@ -485,6 +486,21 @@
       <label class="toggle"><input type="checkbox" id="sCallouts"> Live-Calls aktiv</label>
       <label class="toggle hidden" id="sWebWrap"><input type="checkbox" id="sWeb"> Online-Recherche standardmäßig an</label>
       <button id="saveSettings">Speichern</button>
+      <details class="single" id="tsBox"><summary>🗣️ TeamSpeak <span id="tsState" class="pill"></span></summary>
+        <p class="hint">Yvara AI kommt als eigener Teilnehmer auf euren TeamSpeak-Server (TeamSpeak 3 oder 6). Sie hört dort alle direkt, dein Mikrofon bleibt dafür zu. Sagt den anderen Bescheid, dass sie zuhört.</p>
+        <label class="lbl">Server-Adresse</label><input id="tsAddress" placeholder="z. B. ts.meinclan.de oder 1.2.3.4:9987" autocomplete="off">
+        <label class="lbl">Server-Passwort</label><input id="tsPw" type="password" autocomplete="new-password">
+        <label class="lbl">Dein TeamSpeak-Name (Yvara AI kommt zu dir und geht mit, wenn du den Channel wechselst)</label><input id="tsFollow" placeholder="z. B. Daniel">
+        <label class="lbl">Channel, wenn du nicht da bist (leer = Standard-Channel)</label><input id="tsChannel" list="tsChannels" autocomplete="off"><datalist id="tsChannels"></datalist>
+        <label class="lbl">Channel-Passwort</label><input id="tsChPw" type="password" autocomplete="new-password">
+        <label class="lbl">Name in TeamSpeak (leer = Name des Coaches)</label><input id="tsNick" maxlength="30" placeholder="Yvara AI">
+        <label class="lbl">STUN-Server, nur falls bei Übertragungen kein Bild kommt (er sieht deine IP-Adresse)</label><input id="tsStun" placeholder="leer lassen, sonst z. B. stun.l.google.com:19302">
+        <label class="toggle"><input type="checkbox" id="tsAuto"> Beim Start der App gleich verbinden</label>
+        <div class="row"><button id="tsConnect" type="button">Verbinden</button><button id="tsSave" type="button" class="ghost">Nur speichern</button><button id="tsPwClear" type="button" class="ghost">Passwörter löschen</button></div>
+        <p id="tsError" class="hint" role="status"></p>
+        <p id="tsPeople" class="hint"></p>
+        <div id="tsStreamBox" class="hidden"><label class="lbl">Bildschirmübertragungen</label><ul id="tsStreams" class="mems"></ul></div>
+      </details>
       <label class="lbl">Updates</label>
       <div id="updStatus" class="upd-status" data-state="idle" aria-live="polite">
         <span class="upd-ic" aria-hidden="true"></span>
@@ -602,5 +618,6 @@
 <script src="/static/app.js"></script>
 <script src="/static/v1.js"></script>
 <script src="/static/studio.js"></script>
+<script src="/static/teamspeak.js"></script>
 </body>
 </html>

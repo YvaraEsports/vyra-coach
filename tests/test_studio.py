@@ -605,13 +605,13 @@ def test_web_upload_chat_job_and_files(tmp_path, monkeypatch, a):
     run(go())
 
 
-def test_discord_never_starts_studio_jobs(tmp_path, monkeypatch):
+def test_guests_never_start_studio_jobs(tmp_path, monkeypatch):
     from tests.test_core import FakeLLM
 
     async def go():
         st = studio(tmp_path, monkeypatch)
         st.coach.llm = FakeLLM()
-        for src in ("discord", "discord-admin"):
+        for src in ("discord", "discord-admin", "teamspeak"):
             await st.coach.chat(st.coach.db.new_session(), "Lösch alle Dateien im Ordner Downloads", source=src)
         assert not st.jobs
     run(go())

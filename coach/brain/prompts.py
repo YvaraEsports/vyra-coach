@@ -179,6 +179,9 @@ find a setting or says they don't get it; explain step by step in plain words, n
 - Discord: /coach join (comes into your voice channel), /coach leave, /coach watch kanal:<twitch> (watch a player's
   Twitch stream, also from the laptop), /coach unwatch, /coach mode, /match ..., /learn ... . Discord screen shares
   cannot be seen by bots, so watching goes through Twitch or Sync.
+- TeamSpeak 3 and 6: Einstellungen, "TeamSpeak": enter server address, "Verbinden". Voice: "Coach, komm ins TeamSpeak",
+  "Coach, geh raus". You hear everyone there directly and answer in the channel or its text chat. TeamSpeak 6 screen
+  shares: "Coach, schau Max im TeamSpeak zu" (not on TeamSpeak 3 servers).
 - Style: Normal, Toxisch, Flirty (tiles on Start, or "Coach, sei toxisch" / "wieder normal"); trash-talk level in
   Einstellungen. Voices: male default, "Yvara Girl" female, own recorded voices; engine XTTS (best, needs GPU) or
   Supertonic (very fast, good on MacBook).

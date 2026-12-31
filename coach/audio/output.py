@@ -255,6 +255,29 @@ class LocalPlayer(Player):
         self._stop = True
 
 
+class VoiceRouter(Player):
+    """Spricht dort, wo Yvara AI gerade ist: in TeamSpeak, wenn sie dort verbunden ist, sonst wie bisher (Discord/Lautsprecher)."""
+
+    def __init__(self, base: Player, teamspeak: Player | None) -> None:
+        self.base, self.teamspeak = base, teamspeak
+
+    @property
+    def current(self) -> Player:
+        return self.teamspeak if self.teamspeak and self.teamspeak.ready else self.base
+
+    @property
+    def ready(self) -> bool:
+        return self.current.ready
+
+    async def play(self, path: Path) -> None:
+        await self.current.play(path)
+
+    def stop(self) -> None:
+        self.base.stop()
+        if self.teamspeak:
+            self.teamspeak.stop()
+
+
 class Voice:
     """Verbindet Queue, TTS und Player. Unterbricht für dringende Calls."""
 
