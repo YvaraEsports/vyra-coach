@@ -123,6 +123,28 @@ async def _no_cache(request, handler):
     return resp
 
 
+@web.middleware
+async def _json_errors(request, handler):
+    """API-Fehler immer als {"error": "Grund"} zurückgeben, damit die App den Grund anzeigen kann
+    (statt einer HTML-Fehlerseite oder eines nackten 500)."""
+    if not request.path.startswith("/api/"):
+        return await handler(request)
+    try:
+        return await handler(request)
+    except web.HTTPException as e:
+        if e.status < 400:
+            raise
+        reason = (e.text or e.reason or "").strip()
+        if reason.startswith(f"{e.status}:"):
+            reason = reason.split(":", 1)[1].strip()
+        return web.json_response({"ok": False, "error": reason or f"Fehler {e.status}"}, status=e.status)
+    except asyncio.CancelledError:
+        raise
+    except Exception as e:  # noqa: BLE001 – jeder unerwartete Fehler soll in der App sichtbar werden
+        log.exception("API-Fehler bei %s %s", request.method, request.path)
+        return web.json_response({"ok": False, "error": f"{type(e).__name__}: {e}" if str(e) else type(e).__name__}, status=500)
+
+
 def prepare_voice_sample(audio: np.ndarray, rate: int, max_s: float = 60.0) -> np.ndarray:
     """Stimmprobe säubern: Brummen weg, lange Pausen kürzen, Lautstärke nach der Sprache angleichen
     (mehrere Aufnahmen klingen dann wie ein Sprecher), höchstens 60 s."""
@@ -173,7 +195,7 @@ class WebUI:
         self._windows: set[str] = set()  # offene App-Fenster/Tabs auf diesem PC
         self._close_timer: asyncio.TimerHandle | None = None
         self.close_grace_s = 5.0  # so lange auf ein neu geladenes Fenster warten, bevor beendet wird
-        self.app = web.Application(client_max_size=400 * 1024 * 1024, middlewares=[_lan_guard, _no_cache])
+        self.app = web.Application(client_max_size=400 * 1024 * 1024, middlewares=[_lan_guard, _no_cache, _json_errors])
         r = self.app.router
         r.add_get("/", self.index)
         r.add_static("/static", STATIC)

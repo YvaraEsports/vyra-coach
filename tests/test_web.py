@@ -482,3 +482,25 @@ def test_listen_toggle_and_cleanup_needs_confirmation(tmp_path, monkeypatch):
             assert r["quit"] and ran == [["caches", "ollama"]] and shut == [1]
 
     asyncio.run(go())
+
+
+def test_api_errors_come_back_as_json_reason(tmp_path, monkeypatch):
+    """Die App zeigt bei jeder fehlgeschlagenen Aktion den Grund – dafür muss die API ihn als JSON liefern."""
+    coach = _coach(tmp_path, monkeypatch)
+    ui = WebUI(coach.cfg, coach, FakeTTS())
+
+    async def boom(request):
+        raise RuntimeError("Datenbank gesperrt")
+    ui.app.router.add_get("/api/_boom", boom)
+
+    async def go():
+        async with TestClient(TestServer(ui.app)) as c:
+            r = await c.post("/api/mode", json={"mode": "quatsch"})
+            assert r.status == 400
+            assert (await r.json()) == {"ok": False, "error": "mode: talk | live | observe | teach | cast"}
+            r = await c.get("/api/_boom")
+            assert r.status == 500
+            assert (await r.json())["error"] == "RuntimeError: Datenbank gesperrt"
+            r = await c.get("/")  # normale Seiten bleiben unverändert
+            assert r.status == 200 and "Yvara AI" in await r.text()
+    asyncio.run(go())
