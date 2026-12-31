@@ -4,7 +4,8 @@ Teile, die man einzeln auswählen kann:
   caches  = KI-Modelle und Zwischenspeicher von Yvara AI (Stimmen, Spracherkennung, Lern-Videos, Logs).
             Wird beim nächsten Start bei Bedarf neu geladen.
   ollama  = Ollama komplett: Programm, Autostart und ALLE Ollama-Modelle (auch die anderer Programme).
-  data    = deine Daten: Teams, Gedächtnis, Statistiken, Bibliothek, eigene Stimmen, Caster-Clips.
+  data    = deine Daten: Teams, Gedächtnis, Statistiken, Bibliothek, Lern-Tagebuch, eigene Funktionen, Sicherungen,
+            eigene Stimmen, Caster-Clips.
   app     = Yvara AI selbst (Programmordner inkl. Python-Umgebung und Verknüpfungen) – wird nach dem Beenden gelöscht.
 
 Programme wie Python, ffmpeg, Deno oder Homebrew bleiben, weil andere Programme sie auch nutzen können.
@@ -118,7 +119,7 @@ def ollama_paths() -> list[Path]:
 
 
 def data_paths() -> list[Path]:
-    out = [DATA_DIR / n for n in ("teams", "library", "caster", "coach.db", "active_team.txt", "sync_code.txt")]
+    out = [DATA_DIR / n for n in ("teams", "library", "learning", "plugins", "backups", "restore.json", "caster", "coach.db", "active_team.txt", "sync_code.txt")]
     out += [DATA_DIR / "voices" / n for n in USER_VOICE_DIRS]
     out.append(REPORTS_DIR)
     return [p for p in out if p.exists()]

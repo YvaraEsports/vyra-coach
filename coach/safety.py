@@ -4,7 +4,10 @@
    Modelle von Hugging Face, Updates vom eigenen GitHub-Repo). Claude-API, Edge-Stimmen und Websuche sind
    gesperrt, bis privacy.allow_cloud_ai / allow_cloud_voice / allow_web_search ausdrücklich true ist. Jede andere Adresse wird schon bei der Namensauflösung blockiert und geloggt.
 2. Die KI kann nichts ausführen: es gibt keine Werkzeuge für Befehle, Dateien, Code oder Uploads. KI-Antworten
-   werden nur als Text/Sprache verwendet. Websuche liefert nur Such-Schnipsel (keine Seiten-Aufrufe durch die KI).
+   werden nur als Text/Sprache verwendet. Eigene Funktionen (Werkstatt) sind Code des Nutzers: Die KI darf einen
+   Entwurf schreiben, aber nur ein Mensch schaltet ihn in der App ein (nach Anzeige auffälliger Stellen, gebunden an
+   genau diesen Inhalt). Eingeschaltet hat eine Funktion die Rechte von Yvara AI, die Netzwerk-Sperre gilt auch für sie.
+   Websuche liefert nur Such-Schnipsel (keine Seiten-Aufrufe durch die KI).
 3. Keine Selbst-Änderung: Updates kommen nur vom eingestellten GitHub-Repo (update.repo), nie aus KI-Antworten,
    und schützen eure Daten. Yvara AI lädt nichts von sich selbst irgendwohin hoch.
 Abschalten (nicht empfohlen): safety.network_guard: false

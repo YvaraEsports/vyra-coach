@@ -73,6 +73,7 @@ llm:
   effort_deep: high       # Reviews, Pläne, Lernen
   use_fallbacks: true     # serverseitiger Fallback, falls ein Modell ablehnt
   max_answer_words: 35    # gesprochene Antworten kurz halten
+  filler: auto            # „Okay.“/„Mhm.“ während die KI denkt. auto = aus bei XTTS (einzelne Wörter klingen dort wie eine fremde Stimme)
 
 audio:
   # Datenschutz: Wann darf Yvara AI Mikrofon und Comms (Loopback) hören?
@@ -106,6 +107,9 @@ tts:
   xtts_voice: Damien Black             # eingebauter Sprecher oder "custom:<name>" (eigene Aufnahme in data/voices/custom)
   xtts_voice_en: ""                    # leer = gleiche Stimme auch für Englisch, sonst anderer Sprecher oder "custom:<name>"
   xtts_device: auto                    # auto = NVIDIA-Grafikkarte, Mac mit Apple-Chip: Mac-Grafik (mps), sonst CPU | cuda | mps | cpu
+  xtts_speed: 1.0                      # XTTS-Tempo: 1.0 klingt am natürlichsten, über 1.1 wird es blechern
+  xtts_temperature: 0.72               # Betonung: niedriger = monotoner/robotischer, höher = lebendiger (bis ~0.85)
+  supertonic_steps: 12                 # Supertonic-Qualität: mehr Schritte = klarer (5–30)
   same_voice: false                    # nur Piper: deutsche Stimme auch für Englisch benutzen
   piper_de: de_DE-thorsten-high        # Stimme oder Pfad zu eigener .onnx (eigene trainierte Stimme)
   piper_en: en_US-ryan-high
@@ -183,6 +187,22 @@ autolearn:                 # Fortbildungsmodus: selbstständig lernen, bis du st
     - https://www.twitch.tv/videos/2951188892
     - https://www.twitch.tv/videos/2953732475
   keep_videos: false        # geladene Videos nach der Analyse löschen
+
+selflearn:                 # Selbstlernen im Betrieb: Korrekturen merken, Wissenslücken suchen, Gedächtnis aufräumen
+  enabled: true
+  start_after_s: 240       # so lange nach dem Start warten
+
+plugins:                   # eigene Funktionen (App → 🧩 Werkstatt), liegen in data/plugins
+  enabled: true
+
+backup:
+  auto: true               # einmal am Tag alles Gelernte sichern (data/backups, die letzten 10)
+
+schedule:
+  remind_min: 30           # so viele Minuten vor einem Termin erinnern
+
+stats:
+  auto_scoreboard: true    # nach dem Match das Scoreboard vom Bild lesen (K/D pro Spieler)
 
 callouts:
   enabled: true

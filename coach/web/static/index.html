@@ -18,6 +18,7 @@
       <button data-tab="match"><span class="ic">🎮</span><span>Match</span></button>
       <button data-tab="study"><span class="ic">🎓</span><span>Lernen</span></button>
       <button data-tab="tactic"><span class="ic">🗺️</span><span>Taktik</span></button>
+      <button data-tab="workshop"><span class="ic">🧩</span><span>Werkstatt</span></button>
       <button data-tab="memory"><span class="ic">🧠</span><span>Gedächtnis</span></button>
       <button data-tab="team"><span class="ic">👥</span><span>Team</span></button>
       <button data-tab="sync"><span class="ic">🔗</span><span>Sync</span></button>
@@ -54,6 +55,11 @@
         <img class="hero-logo" src="/static/logo.svg" alt="Yvara AI">
         <div><h1>Hey, ich bin <span class="nm">Yvara AI</span>.</h1>
         <p class="hint">Dein AI-Coach für Call of Duty. Alles läuft lokal auf deinem PC. Drück oben auf 📞 Call, um direkt mit mir zu reden, oder sag „Coach“ im Discord-Voice.</p></div>
+      </div>
+      <div id="healthBox" class="healthbox hidden">
+        <div class="hb-head"><b>⚠️ Das funktioniert gerade nicht</b><button class="small" id="healthRecheck">Nochmal prüfen</button></div>
+        <ul id="healthList"></ul>
+        <p class="hint">Frag mich im 💬 Chat „hilf mir das zu beheben“ – ich gehe es Schritt für Schritt mit dir durch. Beim Casten sage ich dazu live nichts.</p>
       </div>
       <div id="callBox" class="callbox hidden">
         <div class="call-orb" id="callOrb"><img src="/static/logo.svg" alt=""></div>
@@ -184,7 +190,11 @@
       <label class="lbl">Gegner</label><input id="mOpp" placeholder="Teamname">
       <div class="row"><button id="planBtn" class="ghost">📋 Plan</button><button id="startBtn">▶ Start</button></div>
       <div class="row"><input id="mOurs" placeholder="Uns" type="number"><input id="mEnemy" placeholder="Gegner" type="number"><button id="endBtn" class="danger">■ Ende</button></div>
-      <div class="row"><button id="clipBtn" class="ghost small">🎬 Clip</button><button id="timeoutBtn" class="ghost small">⏸ Timeout</button><button id="trainingBtn" class="ghost small">🏋️ Training</button><button id="scoutBtn" class="ghost small">🔎 Scout</button></div>
+      <div class="row"><button id="clipBtn" class="ghost small">🎬 Clip</button><button id="timeoutBtn" class="ghost small">⏸ Timeout</button><button id="trainingBtn" class="ghost small">🏋️ Training</button><button id="scoutBtn" class="ghost small">🔎 Scout</button><button id="vetoBtn" class="ghost small">🗺️ Veto</button><button id="scoreBtn" class="ghost small">📊 Scoreboard lesen</button></div>
+      <div id="vetoOut" class="hint" role="status"></div>
+      <label class="lbl">📅 Termine</label>
+      <ul id="dtList" class="mems"></ul>
+      <div class="row"><input id="dtTitle" class="grow" placeholder="z. B. Scrim gegen Atlas" aria-label="Termin"><input id="dtAt" type="datetime-local" aria-label="Datum und Uhrzeit" style="width:auto"><button class="small" id="dtAdd">Eintragen</button></div>
       <label class="lbl">Fokus-Spieler (einzeln coachen)</label>
       <select id="focusSelect"></select>
       <label class="lbl">Bildquellen (ein Feed pro Spieler)</label>
@@ -197,6 +207,20 @@
     </div>
 
     <div class="tab hidden" id="tab-study">
+      <label class="lbl">🌱 Selbstlernen</label>
+      <p class="hint">Yvara AI wird von allein besser, solange sie läuft: Sie merkt sich Korrekturen („Nein, das stimmt nicht, …“), findet ihre
+      Wissenslücken aus euren Fragen und Ergebnissen, sucht dazu passende Videos und hält ihr Gedächtnis sauber. Dafür brauchst du kein Update.</p>
+      <div id="slCounts" class="stats"></div>
+      <div id="slGrowth"></div>
+      <div class="row"><button id="slRun">🌱 Jetzt lernen</button><label class="toggle"><input type="checkbox" id="slOn"> Automatisch im Leerlauf</label><span id="slBusy" class="hint"></span></div>
+      <div class="slgrid">
+        <div><label class="lbl">Was eure Zahlen sagen</label><ul id="slFacts" class="mems"></ul></div>
+        <div><label class="lbl">Wissenslücken, die sie schließt</label><ul id="slGaps" class="mems"></ul></div>
+        <div><label class="lbl">Eure Korrekturen (gelten immer)</label><ul id="slFixes" class="mems"></ul></div>
+        <div><label class="lbl">Lern-Tagebuch</label><ul id="slLog" class="mems slscroll"></ul></div>
+      </div>
+      <details class="single"><summary>Aufgeräumte Erinnerungen ansehen und zurückholen</summary><ul id="slArchive" class="mems"></ul></details>
+      <hr style="border-color:var(--line);margin:16px 0">
       <label class="lbl">📈 Lernstand</label>
       <div id="lpTotals" class="stats"></div>
       <div id="lpNow" class="now hidden"><div class="nowtxt"></div><div class="bar"><i></i></div></div>
@@ -307,6 +331,34 @@
       In SnD startet der Bomben-Timer automatisch, wenn jemand „geplantet“ oder „Bombe liegt“ callt. Wiederkehrende Gegner-Wege aus euren Calls und der Minimap sagt Yvara AI live an und merkt sie sich pro Gegner und Map.</p>
     </div>
 
+    <div class="tab hidden" id="tab-workshop">
+      <div class="hero"><img class="hero-logo" src="/static/logo.svg" alt=""><div><h1>Werkstatt</h1>
+        <p class="hint">Bau Yvara AI eigene Funktionen ein, ohne auf ein Update zu warten. Beschreib, was du willst, und die KI schreibt einen Entwurf. Oder nimm eine Vorlage und ändere sie selbst. Updates lassen deine Funktionen in Ruhe.</p></div></div>
+      <h3 class="sec">Deine Funktionen</h3>
+      <ul id="plList" class="mems pl"></ul>
+      <h3 class="sec">Neue Funktion</h3>
+      <textarea id="plWish" rows="2" placeholder="Was soll sie können? z. B. „Wenn ich sage: Coach, Motivation, soll sie einen von fünf Sprüchen sagen“"></textarea>
+      <div class="row"><button id="plDraft">✨ Von der KI schreiben lassen</button><button class="ghost" id="plEmpty">Leer anfangen</button>
+        <select id="plExample" aria-label="Vorlage"><option value="">Vorlage laden …</option></select></div>
+      <div id="plEditor" class="hidden">
+        <label class="lbl" for="plName">Name</label><input id="plName" placeholder="z. B. motivation" maxlength="40">
+        <label class="lbl" for="plCode">Code (Python)</label>
+        <textarea id="plCode" class="code" rows="20" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+        <div id="plCheck" class="hint" role="status"></div>
+        <div class="row"><button id="plSave">Speichern</button><button class="ghost" id="plSaveOn">Speichern und einschalten</button><button class="ghost" id="plClose">Schließen</button></div>
+      </div>
+      <details class="single"><summary>So funktioniert der Code</summary>
+        <div class="md small">
+          <p>Eine Funktion ist eine kleine Python-Datei. Über jeder Funktion steht, wann sie läuft:</p>
+          <ul><li><code>@command("wort")</code> – wenn jemand „Coach, wort …“ sagt oder es im Chat schreibt</li>
+          <li><code>@on("match_end")</code> – wenn etwas passiert: match_start, match_end, round_end, heard, answer</li>
+          <li><code>@every(minutes=30)</code> – regelmäßig</li>
+          <li><code>@tool("name", "wofür")</code> – die KI darf es im Chat selbst benutzen</li></ul>
+          <p>In der Funktion kannst du <code>ctx.say("…")</code> (sprechen), <code>ctx.store</code> (merken), <code>ctx.match</code>, <code>ctx.players</code> und <code>await ctx.ask("…")</code> (KI fragen) benutzen. Was du mit <code>return</code> zurückgibst, sagt sie. Die ganze Anleitung steht in <code>EIGENE_FUNKTIONEN.md</code>.</p>
+        </div></details>
+      <div class="privacy">Eine eingeschaltete Funktion darf alles, was Yvara AI darf. Schalte nur Code ein, den du verstehst oder dessen Quelle du vertraust. KI-Entwürfe können Fehler haben. Deine Dateien liegen in <code id="plFolder">data/plugins</code>.</div>
+    </div>
+
     <div class="tab hidden" id="tab-memory">
       <p class="hint">Was Yvara AI sich zu diesem Team merkt. Sie lernt automatisch aus allem, was ihr mit ihr redet (auch per Stimme), aus Chats und Matches – ohne dass ihr „merk dir“ sagen müsst. Falsches einfach löschen.</p>
       <div class="row"><input id="memInput" placeholder="Neue Erinnerung …"><button id="memAdd">+</button></div>
@@ -321,6 +373,10 @@
       <label class="lbl">Team-Notizen (Stil, Ziele, Regeln)</label>
       <textarea id="tNotes" rows="5"></textarea>
       <button id="saveTeam">Speichern</button>
+      <label class="lbl">🎯 Ziele pro Spieler</label>
+      <p class="hint">Yvara AI achtet bei Reviews, Training und Gesprächen darauf. Per Stimme: „Coach, Ziel für Max: öfter traden“.</p>
+      <ul id="glList" class="mems"></ul>
+      <div class="row"><select id="glPlayer" style="width:auto" aria-label="Spieler"></select><input id="glText" class="grow" placeholder="Ziel, z. B. jeden Kill traden" aria-label="Ziel"><button class="small" id="glAdd">Hinzufügen</button></div>
       <label class="lbl">📍 Map-Callouts</label>
       <p class="hint">Damit Yvara AI eure Calls versteht („zwei Top Bridge, einer lit“) und Positionen beim Namen nennt.
       Zone = Feld auf der Minimap (5×5, A1 oben links). Yvara AI lernt auch selbst dazu.</p>
@@ -375,7 +431,7 @@
       <label class="lbl">Sprechtempo: <span id="speedVal">1.0</span>×</label><input id="sSpeed" type="range" step="0.05" min="0.7" max="1.5">
       <div class="row"><button class="ghost small" id="prevDe">▶ Vorhören Deutsch</button><button class="ghost small" id="prevEn">▶ Preview English</button></div>
       <details class="voiceown"><summary>🎙️ Eigene Stimme (deine oder die eines Mates)</summary>
-        <p class="hint">Yvara AI spricht dann mit dieser Stimme – auf Deutsch und Englisch. Nimm 15–30 Sekunden klar und ohne Musik auf, z. B. diesen Text:</p>
+        <p class="hint">Yvara AI spricht dann mit dieser Stimme – auf Deutsch und Englisch. Nimm 20–60 Sekunden klar, ohne Musik und in deiner normalen Sprechweise (nicht vorlesen-monoton) auf, z. B. diesen Text:</p>
         <p class="hint readme">„Hey Leute, wir spielen heute ruhig und sauber. Rotiert früh zum nächsten Hill, tradet eure Kills und redet viel. Okay, let's go – rotate early, trade your kills and keep the comms clean.“</p>
         <label class="lbl">Name</label><input id="cvName" placeholder="z. B. Daniel">
         <label class="lbl">Verwenden für</label>
@@ -384,7 +440,7 @@
         <div class="row"><button class="small" id="cvRec">⏺ Aufnahme starten</button><span id="cvTime" class="hint"></span></div>
         <label class="lbl">… oder Datei(en) hochladen – auch WhatsApp-Sprachnachrichten (.opus, .ogg, .mp3, .m4a, .wav)</label>
         <input id="cvFile" type="file" multiple accept="audio/*,.opus,.ogg,.oga,.mp3,.m4a,.aac,.wav,.flac,.webm,.mp4">
-        <p class="hint">Kurze Sprachnachrichten? Einfach mehrere auf einmal auswählen – Yvara AI setzt sie zusammen (zusammen mind. 10 s, ideal 15–30 s).</p>
+        <p class="hint">Kurze Sprachnachrichten? Einfach mehrere auf einmal auswählen – Yvara AI setzt sie zusammen (zusammen mind. 10 s, ideal 30–60 s).</p>
         <div class="row"><button class="small" id="cvSave">Stimme speichern</button></div>
         <div id="cvInfo" class="hint"></div>
         <div id="cvSlots" class="hint"></div>
@@ -400,8 +456,15 @@
       <label class="toggle hidden" id="sWebWrap"><input type="checkbox" id="sWeb"> Online-Recherche standardmäßig an</label>
       <button id="saveSettings">Speichern</button>
       <label class="lbl">Updates</label>
-      <div id="updInfo" class="hint">–</div>
+      <div id="updStatus" class="upd-status" data-state="idle" aria-live="polite">
+        <span class="upd-ic" aria-hidden="true"></span>
+        <div class="upd-body"><b id="updTitle">Noch nicht geprüft</b><div id="updInfo" class="hint">Drück „Nach Updates suchen“.</div></div>
+      </div>
       <div class="row"><button class="ghost small" id="updCheck">Nach Updates suchen</button><button class="small hidden" id="updApply">Jetzt updaten</button></div>
+      <label class="lbl">💾 Sicherungen</label>
+      <p class="hint">Einmal am Tag sichert Yvara AI alles Gelernte (Teams, Gedächtnis, Bibliothek, eigene Funktionen). Nicht dabei: Discord-Token, Stimmen und Clip-Bilder.</p>
+      <ul id="bkList" class="mems"></ul>
+      <div class="row"><button class="ghost small" id="bkNow">Jetzt sichern</button><span class="hint" id="bkFolder"></span></div>
       <details class="cleanbox"><summary>🧹 Speicher freigeben / Yvara AI deinstallieren</summary>
         <p class="hint">Ollama läuft nur, solange Yvara AI offen ist. Wenn du Yvara AI gerade nicht brauchst, kannst du hier alles löschen, was Platz belegt. Danach beendet sich Yvara AI.</p>
         <label class="toggle"><input type="checkbox" class="clPart" value="caches" checked> KI-Modelle und Zwischenspeicher (Stimmen, Spracherkennung, Lern-Videos, Logs) <b id="clSize-caches" class="hint"></b></label>
@@ -505,5 +568,6 @@
     <button class="small" id="noticeOk" type="button">OK</button></div>
 </div>
 <script src="/static/app.js"></script>
+<script src="/static/v1.js"></script>
 </body>
 </html>

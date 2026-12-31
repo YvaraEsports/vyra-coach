@@ -76,6 +76,7 @@ async def run(cfg, use_discord: bool = True, use_vision: bool = True, use_audio:
                 log.warning("HUD-Erkennung nicht verfügbar: %s", e)
 
     stt = None
+    audio_problem = ""
     if use_audio:
         try:
             from .audio.input import AudioInput
@@ -86,6 +87,7 @@ async def run(cfg, use_discord: bool = True, use_vision: bool = True, use_audio:
             audio_in.on_barge_in = lambda: voice.interrupt()
         except Exception as e:
             log.warning("Spracheingabe nicht verfügbar: %s", e)
+            audio_problem = str(e)[:200]
 
     bot = None
     notify = None
@@ -99,6 +101,8 @@ async def run(cfg, use_discord: bool = True, use_vision: bool = True, use_audio:
     if bot:
         bot.coach = coach
         coach.bot = bot
+    if audio_problem:
+        coach.startup_problems["audio"] = audio_problem
 
     from .study.library import Library
     from .study.study import Studier
@@ -122,6 +126,24 @@ async def run(cfg, use_discord: bool = True, use_vision: bool = True, use_audio:
         coach.feeds = FeedManager.from_cfg(cfg)
     except Exception as e:
         log.warning("Feeds nicht verfügbar: %s", e)
+
+    from . import backup, extras
+    from .brain.local_llm import background_task
+    from .learning import SelfLearner
+    from .plugins import PluginManager
+
+    coach.learner = SelfLearner(cfg, coach)
+    coach.plugins = PluginManager(cfg, coach)
+    coach.plugins.load_all()
+
+    async def backup_loop() -> None:
+        while True:
+            try:
+                if cfg.get_path("backup.auto", True) and not coach.tracker.state.active and await asyncio.to_thread(backup.due):
+                    await asyncio.to_thread(backup.create)
+            except Exception as e:
+                log.warning("Automatische Sicherung fehlgeschlagen: %s", e)
+            await asyncio.sleep(1800)
 
     async def utter_worker() -> None:
         while True:
@@ -200,6 +222,11 @@ async def run(cfg, use_discord: bool = True, use_vision: bool = True, use_audio:
              asyncio.create_task(keep_model_warm()), asyncio.create_task(warm_voice()),
              asyncio.create_task(autostart_learning())]
     tasks.append(asyncio.create_task(gaming.run()))
+    tasks += [background_task(coach.learner.run()), asyncio.create_task(coach.plugins.run_timers()),
+              asyncio.create_task(extras.remind_loop(coach)), asyncio.create_task(backup_loop())]
+    from . import health
+
+    tasks.append(asyncio.create_task(health.watch_loop(coach)))  # Selbst-Check: Probleme ehrlich melden
     tasks += [asyncio.create_task(coach.caster.run()), asyncio.create_task(coach.caster.fast_loop())]
     if cfg.get("coaching_mode") == "cast" or cfg.get_path("caster.autostart", False):
         coach.set_mode("cast", announce=False)

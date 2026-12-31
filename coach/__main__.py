@@ -142,6 +142,9 @@ def main() -> None:
             from .audio.stt import preload_torch
 
             preload_torch()  # vor allem anderen, was CUDA-DLLs lädt
+        from . import backup
+
+        backup.apply_pending()  # vorgemerkte Sicherung zurückspielen, solange keine Datenbank offen ist
         from .app import run
 
         if a.caster:

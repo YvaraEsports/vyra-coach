@@ -123,24 +123,37 @@ async def _no_cache(request, handler):
     return resp
 
 
-def prepare_voice_sample(audio: np.ndarray, rate: int, max_s: float = 30.0) -> np.ndarray:
-    """Stimmprobe säubern: Stille vorn/hinten weg, Lautstärke angleichen, höchstens 30 s."""
+@web.middleware
+async def _json_errors(request, handler):
+    """API-Fehler immer als {"error": "Grund"} zurückgeben, damit die App den Grund anzeigen kann
+    (statt einer HTML-Fehlerseite oder eines nackten 500)."""
+    if not request.path.startswith("/api/"):
+        return await handler(request)
+    try:
+        return await handler(request)
+    except web.HTTPException as e:
+        if e.status < 400:
+            raise
+        reason = (e.text or e.reason or "").strip()
+        if reason.startswith(f"{e.status}:"):
+            reason = reason.split(":", 1)[1].strip()
+        return web.json_response({"ok": False, "error": reason or f"Fehler {e.status}"}, status=e.status)
+    except asyncio.CancelledError:
+        raise
+    except Exception as e:  # noqa: BLE001 – jeder unerwartete Fehler soll in der App sichtbar werden
+        log.exception("API-Fehler bei %s %s", request.method, request.path)
+        return web.json_response({"ok": False, "error": f"{type(e).__name__}: {e}" if str(e) else type(e).__name__}, status=500)
+
+
+def prepare_voice_sample(audio: np.ndarray, rate: int, max_s: float = 60.0) -> np.ndarray:
+    """Stimmprobe säubern: Brummen weg, lange Pausen kürzen, Lautstärke nach der Sprache angleichen
+    (mehrere Aufnahmen klingen dann wie ein Sprecher), höchstens 60 s."""
+    from ..audio.tts import clean_reference
+
     audio = np.nan_to_num(audio.astype(np.float32))
     if not len(audio):
         return audio
-    win = max(1, rate // 50)  # 20-ms-Fenster
-    n = len(audio) // win
-    if n:
-        rms = np.sqrt(np.mean(audio[: n * win].reshape(n, win) ** 2, axis=1))
-        thr = max(1e-4, float(np.percentile(rms, 95)) * 0.05)  # relativ zur eigenen Lautstärke
-        voiced = np.where(rms > thr)[0]
-        if len(voiced):
-            a, b = max(0, voiced[0] - 10) * win, min(n, voiced[-1] + 10) * win
-            audio = audio[a:b]
-    peak = float(np.max(np.abs(audio))) if len(audio) else 0.0
-    if peak > 1e-4:
-        audio = audio / peak * 0.9
-    return audio[: int(max_s * rate)]
+    return clean_reference(audio, rate, max_s=max_s)
 
 
 def speech_seconds(audio: np.ndarray, rate: int) -> float:
@@ -182,7 +195,7 @@ class WebUI:
         self._windows: set[str] = set()  # offene App-Fenster/Tabs auf diesem PC
         self._close_timer: asyncio.TimerHandle | None = None
         self.close_grace_s = 5.0  # so lange auf ein neu geladenes Fenster warten, bevor beendet wird
-        self.app = web.Application(client_max_size=400 * 1024 * 1024, middlewares=[_lan_guard, _no_cache])
+        self.app = web.Application(client_max_size=400 * 1024 * 1024, middlewares=[_lan_guard, _no_cache, _json_errors])
         r = self.app.router
         r.add_get("/", self.index)
         r.add_static("/static", STATIC)
@@ -213,6 +226,8 @@ class WebUI:
         r.add_post("/api/chat", self.chat)
         r.add_post("/api/voice", self.voice)
         r.add_post("/api/call", self.call)
+        r.add_post("/api/speak", self.speak)
+        r.add_get("/api/health", self.health)
         r.add_get("/api/memories", self.memories)
         r.add_post("/api/memories", self.add_memory)
         r.add_delete("/api/memories/{mid}", self.delete_memory)
@@ -279,6 +294,9 @@ class WebUI:
         r.add_post("/api/speech/vocab", self.speech_vocab)
         r.add_post("/api/speech/practice", self.speech_practice)
         r.add_post("/api/speech/choose", self.speech_choose)
+        from .v1_routes import V1Routes
+
+        self.v1 = V1Routes(self)  # Selbstlernen, Werkstatt, Team-Werkzeuge, Sicherungen
 
     async def start(self, port: int) -> None:
         runner = web.AppRunner(self.app)
@@ -517,6 +535,8 @@ class WebUI:
                     "text": f"schaut: {st.get('title') or '…'} ({int((st.get('progress') or 0) * 100)} %)"}
         if al.get("running"):
             return {"on": True, "kind": "fortbildung", "text": al.get("message") or "läuft"}
+        if getattr(c, "learner", None) and c.learner.busy:
+            return {"on": True, "kind": "selbst", "text": c.learner.busy}
         if self._speech_busy:
             return {"on": True, "kind": "sprechen", "text": "Sprechtraining"}
         for name, proc in list(self._vt_procs.items()):
@@ -802,10 +822,39 @@ class WebUI:
             except Exception:
                 pass
         said = await self.coach.call_turn(text, lang)
-        replies = []
-        for sent, lg in said:
-            replies.append({"text": sent, "lang": lg, "audio": await self._speak_file(sent, lg)})
+        # Nur den ersten Satz sofort vertonen: sonst wartet die App auf ALLE Sätze und bleibt lange stumm.
+        # Die übrigen holt die App über /api/speak, während der erste schon läuft.
+        replies = [{"text": sent, "lang": lg, "audio": None} for sent, lg in said]
+        if replies:
+            t0 = time.time()
+            replies[0]["audio"] = await self._speak_file(replies[0]["text"], replies[0]["lang"])
+            log.info("App-Call: Antwort zurück (%d Satz/Sätze, erster vertont in %.1fs%s)", len(replies),
+                     time.time() - t0, "" if replies[0]["audio"] else ", OHNE Ton")
+        else:
+            log.info("App-Call: keine Antwort auf „%s“", text[:80])
         return web.json_response({"text": text, "lang": lang, "replies": replies})
+
+    async def health(self, req):
+        """Selbst-Check für die App: was gerade nicht funktioniert und wie man es behebt."""
+        from .. import health
+
+        if req.query.get("force"):
+            self.coach._brain_cache = None
+        probs = await health.check(self.coach)
+        self.coach.health = probs
+        return web.json_response({"problems": probs})
+
+    async def speak(self, req):
+        """Einen Satz vertonen (für den App-Call: weitere Sätze, während der vorige läuft)."""
+        data = await req.json()
+        text = str(data.get("text") or "").strip()
+        if not text:
+            return web.json_response({"audio": None})
+        lang = data.get("lang") if data.get("lang") in ("de", "en") else self.coach.lang
+        audio = await self._speak_file(text, lang)
+        if not audio:
+            log.warning("App-Call: Satz ohne Ton (TTS fehlgeschlagen): %s", text[:80])
+        return web.json_response({"audio": audio})
 
     async def memories(self, _req):
         return web.json_response(self.coach.db.memories())
@@ -905,7 +954,7 @@ class WebUI:
         try:
             info = await asyncio.to_thread(updater.check, self.cfg)
         except Exception as e:
-            info = {"available": False, "message": f"Prüfung fehlgeschlagen: {e}"}
+            info = {"available": False, "error": True, "message": f"Prüfung fehlgeschlagen: {e}"}
         info["installed"] = updater.installed()
         return web.json_response(info)
 
@@ -1102,7 +1151,9 @@ class WebUI:
             monitors = max(1, len(c.capture._sct.monitors) - 1) if c.capture else 0
         except Exception:
             pass
+        seeing, why = c.watch_seeing() if hasattr(c, "watch_seeing") else (False, "")
         return web.json_response({**{k: v for k, v in c.watch.items()}, "available": c.capture is not None,
+                                  "seeing": seeing, "why": why,
                                   "windows": windows, "monitors": monitors,
                                   "log": [{"ts": ts, "text": o} for ts, o in c.watch_log[-8:]]})
 
@@ -1369,7 +1420,7 @@ class WebUI:
                 piece = prepare_voice_sample(np.frombuffer(pcm, dtype=np.float32), 24000)
                 if len(piece):
                     pieces += [piece, np.zeros(int(0.3 * 24000), np.float32)]
-            audio = np.concatenate(pieces)[: 30 * 24000] if pieces else np.zeros(0, np.float32)
+            audio = np.concatenate(pieces)[: 60 * 24000] if pieces else np.zeros(0, np.float32)  # bis 60 s: mehr Probe = natürlicher
             if speech_seconds(audio, 24000) < 4:
                 raise ValueError("In der Aufnahme ist kaum Sprache zu hören (stumm oder falsches Mikrofon?)")
             with wave.open(str(out), "wb") as wf:

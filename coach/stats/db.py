@@ -51,7 +51,23 @@ CREATE TABLE IF NOT EXISTS ratings (
 CREATE TABLE IF NOT EXISTS notes (
   id INTEGER PRIMARY KEY AUTOINCREMENT, match_id INTEGER, ts REAL, author TEXT, text TEXT
 );
+CREATE TABLE IF NOT EXISTS memories_archive (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, archived REAL, text TEXT, source TEXT, reason TEXT
+);
+CREATE TABLE IF NOT EXISTS goals (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, player TEXT, goal TEXT, status TEXT, done REAL
+);
+CREATE TABLE IF NOT EXISTS schedule (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, at REAL, title TEXT, opponent TEXT, reminded INTEGER DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS player_stats (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, match_id INTEGER, ts REAL, player TEXT, ours INTEGER, kills INTEGER,
+  deaths INTEGER, objective INTEGER
+);
 """
+
+# Diese Quellen stehen eigens im System-Prompt und kommen deshalb nicht nochmal in die Gedächtnis-Suche
+OWN_PROMPT_SOURCES = ("sprechen", "wortschatz", "korrektur")
 
 
 class DB:
@@ -190,11 +206,84 @@ class DB:
         self._exec("DELETE FROM memories WHERE id=?", (mem_id,))
 
     def relevant_memories(self, query: str, limit: int = 25) -> list[str]:
-        """Neueste Erinnerungen + die, die Wörter der Anfrage enthalten."""
-        mems = [m for m in self.memories() if m.get("source") not in ("sprechen", "wortschatz")]  # stehen eigens im Prompt
-        words = {w for w in query.lower().split() if len(w) > 3}
-        scored = sorted(mems, key=lambda m: (-sum(w in m["text"].lower() for w in words), -m["id"]))
-        return [m["text"] for m in scored[:limit]]
+        """Passendste Erinnerungen zur Anfrage (aus ALLEN, nicht nur den neuesten), aufgefüllt mit den neuesten."""
+        from ..brain.search import scores
+
+        mems = [m for m in self.memories(20000) if m.get("source") not in OWN_PROMPT_SOURCES]
+        pts = scores(query, [m["text"] for m in mems])
+        order = sorted(range(len(mems)), key=lambda i: (-pts[i], -mems[i]["id"]))
+        return [mems[i]["text"] for i in order[:limit]]
+
+    def archive_memories(self, ids: list[int], reason: str) -> int:
+        """Erinnerungen aus dem aktiven Gedächtnis nehmen, aber aufheben (rückgängig: restore_memory)."""
+        n = 0
+        for i in ids:
+            row = self.conn.execute("SELECT * FROM memories WHERE id=?", (i,)).fetchone()
+            if row:
+                self.conn.execute("INSERT INTO memories_archive (ts, archived, text, source, reason) VALUES (?,?,?,?,?)",
+                                  (row["ts"], time.time(), row["text"], row["source"], reason))
+                self.conn.execute("DELETE FROM memories WHERE id=?", (i,))
+                n += 1
+        self.conn.commit()
+        return n
+
+    def archived_memories(self, limit: int = 100) -> list[dict]:
+        return self._rows("SELECT * FROM memories_archive ORDER BY id DESC LIMIT ?", (limit,))
+
+    def restore_memory(self, archive_id: int) -> bool:
+        row = self.conn.execute("SELECT * FROM memories_archive WHERE id=?", (archive_id,)).fetchone()
+        if not row:
+            return False
+        self.add_memory(row["text"], row["source"])
+        self._exec("DELETE FROM memories_archive WHERE id=?", (archive_id,))
+        return True
+
+    # --- Ziele, Termine, Scoreboard ------------------------------------------
+    def add_goal(self, player: str, goal: str) -> int:
+        return self._exec("INSERT INTO goals (ts, player, goal, status) VALUES (?,?,?,'offen')",
+                          (time.time(), player.strip(), goal.strip())).lastrowid
+
+    def goals(self, open_only: bool = False) -> list[dict]:
+        return self._rows("SELECT * FROM goals " + ("WHERE status='offen' " if open_only else "")
+                          + "ORDER BY status!='offen', id DESC LIMIT 200")
+
+    def set_goal(self, gid: int, status: str) -> None:
+        self._exec("UPDATE goals SET status=?, done=? WHERE id=?",
+                   (status, time.time() if status == "geschafft" else None, gid))
+
+    def delete_goal(self, gid: int) -> None:
+        self._exec("DELETE FROM goals WHERE id=?", (gid,))
+
+    def add_event_date(self, when: float, title: str, opponent: str = "") -> int:
+        return self._exec("INSERT INTO schedule (at, title, opponent, reminded) VALUES (?,?,?,0)",
+                          (when, title.strip(), opponent.strip())).lastrowid
+
+    def upcoming(self, now: float | None = None) -> list[dict]:
+        return self._rows("SELECT * FROM schedule WHERE at>=? ORDER BY at LIMIT 100", ((now or time.time()) - 3600,))
+
+    def mark_reminded(self, sid: int) -> None:
+        self._exec("UPDATE schedule SET reminded=1 WHERE id=?", (sid,))
+
+    def delete_event_date(self, sid: int) -> None:
+        self._exec("DELETE FROM schedule WHERE id=?", (sid,))
+
+    def add_player_stats(self, match_id: int | None, rows: list[dict]) -> int:
+        """Werte vom Scoreboard. Dasselbe Match nochmal gelesen -> alte Zeilen des Matches ersetzen."""
+        if match_id is not None:
+            self.conn.execute("DELETE FROM player_stats WHERE match_id=?", (match_id,))
+        for r in rows:
+            self.conn.execute("INSERT INTO player_stats (match_id, ts, player, ours, kills, deaths, objective) VALUES (?,?,?,?,?,?,?)",
+                              (match_id, time.time(), r["player"], int(bool(r.get("ours", True))), r["kills"], r["deaths"],
+                               r.get("objective")))
+        self.conn.commit()
+        return len(rows)
+
+    def player_kd(self) -> list[dict]:
+        rows = self._rows("SELECT player, COUNT(*) AS maps, SUM(kills) AS kills, SUM(deaths) AS deaths, "
+                          "ROUND(AVG(objective),0) AS objective FROM player_stats WHERE ours=1 GROUP BY lower(player)")
+        for r in rows:
+            r["kd"] = round(r["kills"] / max(1, r["deaths"]), 2)
+        return sorted(rows, key=lambda r: -r["kd"])
 
     # --- Chatverläufe ------------------------------------------------------
     def new_session(self, title: str = "Neuer Chat") -> int:

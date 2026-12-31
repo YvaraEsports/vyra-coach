@@ -428,6 +428,19 @@ def build_groups(bot: CoachBot) -> list[app_commands.Group]:
         bot.coach.timers.custom(float(sekunden))
         await _ack(inter, f"⏱️ Timer {sekunden} s läuft.")
 
+    @m.command(name="veto", description="Welche Maps picken, welche bannen? Aus euren Ergebnissen gerechnet")
+    async def veto(inter: discord.Interaction, gegner: str = ""):
+        from .extras import veto as calc, veto_text
+
+        await _ack(inter, "🗺️ " + veto_text(calc(bot.coach.db, gegner), "de", bot.coach.kb.modes))
+
+    @m.command(name="termine", description="Die nächsten Scrims und Matches")
+    async def dates(inter: discord.Interaction):
+        from .extras import when_text
+
+        rows = bot.coach.db.upcoming()
+        await _ack(inter, "📅 " + ("\n".join(f"**{when_text(r['at'])}** – {r['title']}" for r in rows[:10]) or "Keine Termine eingetragen."))
+
     @m.command(name="start", description="Match starten (Tracking, Calls, Reviews)")
     @app_commands.choices(mode=MODE_CHOICES)
     async def start(inter: discord.Interaction, mode: app_commands.Choice[str], map: str = "", opponent: str = ""):
@@ -467,7 +480,7 @@ def build_groups(bot: CoachBot) -> list[app_commands.Group]:
     @g.command(name="ask", description="Frag den Coach (Text)")
     async def ask(inter: discord.Interaction, question: str):
         await inter.response.defer(thinking=True)
-        reply = await bot.coach.answer(question)
+        reply = await bot.coach.answer(question, learn=is_coach_admin(bot.cfg, inter.user))
         await _ack(inter, reply or "Keine Antwort (API-Key / Verbindung prüfen).")
 
     @g.command(name="stats", description="Team-Statistiken")

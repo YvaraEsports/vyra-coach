@@ -223,6 +223,9 @@ class AutoLearner:
             ok = self.studier.status.get("message") == "fertig"
             self.lib.set_queue_status(item["id"], "done" if ok else "error")
             self.status["videos"] += 1
+            learner = getattr(self.coach, "learner", None)
+            if ok and learner:
+                learner.journal("video", f"{item['title'] or item['url']}: {self.studier.status.get('lessons', 0)} Lektionen gelernt")
         except Exception as e:
             log.warning("Video übersprungen: %s", e)
             self.lib.set_queue_status(item["id"], "error")
@@ -232,6 +235,8 @@ class AutoLearner:
         known = self.lib.known_urls()
         studied = [s["title"] for s in self.lib.sources(40)]
         pbs = {m: pb.get("summary", "") for m, pb in self.lib.playbooks().items()}
+        learner = getattr(self.coach, "learner", None)
+        gap_queries = learner.take_gap_queries() if learner else []
         content = (f"GAME: ONLY {self.game} (search tags: {', '.join(self.game_tags)}). Never other Call of Duty titles.\n"
                    f"MODES TO LEARN: {', '.join(self.modes)}\n"
                    f"FOCUS TOPICS FROM TEAM: {self.topics or '-'}\nLESSONS PER MODE: {json.dumps(self.lib.mode_counts())}\n"
@@ -240,6 +245,7 @@ class AutoLearner:
         res = await self.llm.ask(self.coach._sys(P.DISCOVER), content, schema=P.DISCOVER_SCHEMA)
         queries = (res or {}).get("queries") or [f"{self.game_tags[0] if self.game_tags else self.game} {m} CDL"
                                                   for m in self.modes]
+        queries = gap_queries + list(queries)  # erkannte Wissenslücken zuerst
         tag = self.game_tags[0] if self.game_tags else self.game
         queries = [q if any(t.lower() in q.lower() for t in self.game_tags + [self.game]) else f"{q} {tag}" for q in queries]
         min_s, max_s = 60 * float(self.c("min_video_minutes", 3)), 60 * float(self.c("max_video_minutes", 240))
@@ -279,6 +285,7 @@ class AutoLearner:
             coach.stats_text(),
             "PLAYBOOKS: " + json.dumps(self.lib.playbooks(), ensure_ascii=False)[:30000],
             "EXISTING OWN IDEAS (do not repeat): " + json.dumps([i["name"] for i in self.lib.ideas(coach.team.name)], ensure_ascii=False),
+            "RESULTS OF EARLIER IDEAS IN REAL MATCHES (build on what worked, avoid what failed):\n" + (self.lib.idea_results(coach.team.name) or "-"),
             f"FOCUS TOPICS: {self.topics or '-'}",
         ])
         res = await self.llm.ask(coach._sys(P.INNOVATE), content, deep=True, schema=P.INNOVATE_SCHEMA)
@@ -290,6 +297,8 @@ class AutoLearner:
         coach.team.reports.mkdir(parents=True, exist_ok=True)
         path = coach.team.reports / f"eigene_taktiken_{time.strftime('%Y-%m-%d_%H%M')}.md"
         path.write_text(res.get("report_markdown", ""), encoding="utf-8")
+        if learner := getattr(coach, "learner", None):
+            learner.journal("taktik", "Eigene Taktiken entwickelt: " + ", ".join(str(i.get("name")) for i in res.get("ideas", [])))
         self.status["ideas"] = self.status.get("ideas", 0) + len(res.get("ideas", []))
         await coach.notify(f"🧠 Neue eigene Taktiken für {coach.team.name}:\n" + res.get("report_markdown", "")[:1600], path)
         return res
