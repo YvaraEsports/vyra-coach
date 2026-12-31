@@ -390,7 +390,8 @@ def test_internet_asks_once_but_again_after_private_files(tmp_path, monkeypatch)
     run(go())
 
 
-def test_network_guard_opens_only_for_the_request():
+def test_network_guard_opens_only_for_the_request(monkeypatch):
+    monkeypatch.setattr(safety, "_extra", ())
     assert not safety.host_allowed("html.duckduckgo.com")
     with safety.temporary("duckduckgo.com"):
         assert safety.host_allowed("html.duckduckgo.com") and not safety.host_allowed("evil-duckduckgo.com")
