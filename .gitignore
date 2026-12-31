@@ -12,6 +12,11 @@ models/
 data/teams/
 data/library/
 data/voices/
+data/learning/
+data/plugins/
+data/backups/
+data/restore.json
+data/caster/
 data/study_videos/
 data/active_team.txt
 capture_test.png

@@ -73,6 +73,10 @@ class Library:
                 self.conn.execute(f"ALTER TABLE sources ADD COLUMN {col} {decl}")
         if "own_team" not in {r[1] for r in self.conn.execute("PRAGMA table_info(queue)").fetchall()}:
             self.conn.execute("ALTER TABLE queue ADD COLUMN own_team INTEGER DEFAULT 0")
+        have = {r[1] for r in self.conn.execute("PRAGMA table_info(ideas)").fetchall()}
+        for col in ("worked", "failed"):
+            if col not in have:
+                self.conn.execute(f"ALTER TABLE ideas ADD COLUMN {col} INTEGER DEFAULT 0")
 
     def _exec(self, sql: str, args: tuple = ()):
         cur = self.conn.execute(sql, args)
@@ -158,15 +162,13 @@ class Library:
         self._exec("DELETE FROM lessons WHERE id=?", (lid,))
 
     def relevant(self, mode: str, map_name: str = "", query: str = "", limit: int = 12) -> list[dict]:
-        rows = self.lessons(mode, limit=500)
-        words = {w for w in f"{map_name} {query}".lower().split() if len(w) > 3}
+        from ..brain.search import scores
 
-        def score(r):
-            text = f"{r['map']} {r['situation']} {r['lesson']} {r['tags']}".lower()
-            return (sum(w in text for w in words) + (2 if map_name and map_name.lower() in r["map"].lower() else 0),
-                    r["confidence"])
-
-        return sorted(rows, key=score, reverse=True)[:limit]
+        rows = self.lessons(mode, limit=20000)
+        pts = scores(f"{map_name} {query}", [f"{r['map']} {r['situation']} {r['lesson']} {r['tags']}" for r in rows])
+        order = sorted(range(len(rows)), reverse=True, key=lambda i: (
+            pts[i] + (3 if map_name and map_name.lower() in rows[i]["map"].lower() else 0), rows[i]["confidence"]))
+        return [rows[i] for i in order[:limit]]
 
     # ----------------------------------------------------------- playbooks
     def set_playbook(self, mode: str, data: dict, used: int) -> None:
@@ -245,6 +247,17 @@ class Library:
         for r in rows:
             r["data"] = json.loads(r["data"])
         return rows
+
+    def rate_idea(self, iid: int, worked: bool) -> None:
+        """Rückmeldung aus der Praxis: hat die Taktik im Match funktioniert?"""
+        col = "worked" if worked else "failed"
+        self._exec(f"UPDATE ideas SET {col} = COALESCE({col}, 0) + 1 WHERE id=?", (iid,))
+
+    def idea_results(self, team: str) -> str:
+        """Für die KI: welche eigenen Taktiken sich bewährt haben und welche nicht."""
+        rows = [i for i in self.ideas(team, 200) if i.get("worked") or i.get("failed")]
+        return "\n".join(f"- {i['name']} ({i['mode']}, {i['map'] or 'any'}): worked {i['worked']}x, failed {i['failed']}x"
+                         for i in rows)
 
     # ------------------------------------------------------------ callouts
     @staticmethod

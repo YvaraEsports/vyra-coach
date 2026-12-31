@@ -587,3 +587,56 @@ Skip names of real people, sponsors and anything offensive.
 """
 
 CAST_LEARN_SCHEMA = obj({"phrases": arr(STR), "techniques": arr(STR)})
+
+# ------------------------------------------------------------------ Selbstlernen (coach/learning.py)
+CORRECTIONS_USE = """
+
+CORRECTIONS FROM YOUR PLAYERS (they told you these; they override your own knowledge and everything else in the context):
+{rules}
+"""
+
+CORRECTION = """A player reacts to the last answer of {name}, a Call of Duty coach AI. Decide whether the player corrects a FACT
+or tells how something really is. Only then set is_correction=true and write "fact": the CORRECT statement as one short,
+self-contained sentence that makes sense without the conversation (name the map, mode or player it is about).
+is_correction=false for: jokes, trash talk, disagreement without the right answer, complaints about voice, tone or length,
+technical problems, or anything not about facts. Never guess the right answer yourself: use only what the player said.
+"""
+CORRECTION_SCHEMA = obj({"is_correction": {"type": "boolean"}, "fact": STR})
+
+GAPS = PERSONA + """
+FIND YOUR OWN KNOWLEDGE GAPS: from the players' recent questions and the facts about their results, work out what you should
+study next to help THIS team more. List at most 4 gaps, most useful first. Each: "topic" (short), "why" (one sentence that
+names the question or result it comes from), "query" (a YouTube search query that would find footage or a guide on it).
+Skip small talk and anything unrelated to Call of Duty. No gap found: return an empty list.
+"""
+GAPS_SCHEMA = obj({"gaps": arr(obj({"topic": STR, "why": STR, "query": STR}))})
+
+TIDY = """You keep a coach's notebook tidy. The notes below look similar. Find:
+- "merge": notes that say the same thing. Give their ids and ONE sentence that keeps every detail (names, numbers, maps).
+  Never add anything that is not in these notes. Keep the language of the notes.
+- "outdated": a note that a NEWER note (higher id) clearly contradicts, e.g. a player changed role. Give id and newer_id.
+Different facts that merely look alike stay untouched. When unsure, leave the notes alone: empty lists are a good answer.
+"""
+TIDY_SCHEMA = obj({"merge": arr(obj({"ids": arr(INT), "text": STR})), "outdated": arr(obj({"id": INT, "newer_id": INT}))})
+
+# ------------------------------------------------------------------ Scoreboard
+SCOREBOARD = """You read the scoreboard of a Call of Duty match from a screenshot. Return is_scoreboard=false if no scoreboard
+table is visible. Otherwise list every player row exactly as shown: name, kills, deaths, objective (hill time in seconds,
+plants/defuses or captures; 0 if there is no such column), and ours=true for the team the listed ROSTER plays in.
+Never guess numbers: leave a row out if kills or deaths are not clearly readable.
+"""
+SCOREBOARD_SCHEMA = obj({"is_scoreboard": {"type": "boolean"}, "players": arr(obj({
+    "name": STR, "kills": INT, "deaths": INT, "objective": INT, "ours": {"type": "boolean"}}))})
+
+# ------------------------------------------------------------------ Eigene Funktionen (coach/plugins.py)
+PLUGIN_WRITE = """You write small Python plugins for the desktop app "Yvara AI" (a Call of Duty coach). Output ONLY one Python code
+block, no explanation. Comments and texts in German. Keep it short and simple. Rules:
+- Use only the Python standard library and the API below. No subprocess, no eval/exec, no deleting files.
+- Handle missing or odd input; return a short sentence the coach can say.
+
+API (complete - nothing else exists):
+{api}
+
+Example:
+{example}
+"""

@@ -234,6 +234,8 @@ class Coach:
         self.studier = None
         self.autolearn = None
         self.feeds = None     # Mehrere Bildquellen (FeedManager), von app.py gesetzt
+        self.learner = None   # Selbstlernen (coach/learning.py), von app.py gesetzt
+        self.plugins = None   # Eigene Funktionen (coach/plugins.py), von app.py gesetzt
         self.caster = None    # Caster-Modus (Kommentator für den Stream), von app.py gesetzt
         self._bg: set[asyncio.Task] = set()
 
@@ -315,8 +317,35 @@ class Coach:
             from .prompts import VOCAB_USE
 
             text += VOCAB_USE.format(words="\n".join(f"- {w}" for w in words))
+        if fixes := self.corrections():
+            text += P.CORRECTIONS_USE.format(rules="\n".join(f"- {f}" for f in fixes))
         # Stil GANZ ans Ende: kleine lokale Modelle befolgen die letzte Anweisung am stärksten
         return text + VIBES.get(self.vibe, "")
+
+    def corrections(self, limit: int = 25) -> list[str]:
+        """Was die Spieler richtiggestellt haben – gilt vor allem anderen Wissen."""
+        try:
+            rows = self.db._rows("SELECT text FROM memories WHERE source='korrektur' ORDER BY id DESC LIMIT ?", (limit,))
+        except Exception:
+            return []
+        return [r["text"] for r in rows]
+
+    def emit(self, event: str, **data) -> None:
+        """Ereignis an die eigenen Funktionen (Plugins) weitergeben."""
+        plugins = getattr(self, "plugins", None)
+        if plugins is not None:
+            plugins.emit(event, **data)
+
+    async def custom_command(self, text: str, lang: str, write: bool = True) -> str | None:
+        """Eigene Funktionen und Team-Werkzeuge (Veto, Ziele, Termine, Scoreboard). None = kein solcher Befehl."""
+        plugins = getattr(self, "plugins", None)
+        if plugins is not None and write:
+            res = await plugins.command(text)
+            if res is not None:
+                return res
+        from ..extras import handle
+
+        return await handle(self, text, lang, write)
 
     @property
     def roast_level(self) -> int:
@@ -534,6 +563,13 @@ class Coach:
             op = self.db.get_profile("opponent", opp)
             if op:
                 out.append(f"OPPONENT {opp}: {json.dumps(op, ensure_ascii=False)}")
+        if goals := self.db.goals(open_only=True):
+            out.append("OPEN GOALS (check progress, mention them when it fits): "
+                       + "; ".join(f"{g['player']}: {g['goal']}" for g in goals[:12]))
+        from ..learning import insights
+
+        if facts := insights(self.db):
+            out.append("FACTS FROM THEIR OWN RESULTS (calculated, reliable):\n" + "\n".join(f"- {f}" for f in facts))
         if self.team.notes:
             out.append(f"TEAM NOTES: {self.team.notes}")
         mems = self.db.relevant_memories(self.tracker.state.map + " " + self.tracker.state.opponent, limit=20)
@@ -749,6 +785,7 @@ class Coach:
         self.round_started = time.time()
         if self.plan_text:
             self.db.set_plan(self.match_id, self.plan_text)
+        self.emit("match_start", mode=mode, map=map_name, opponent=opponent)
         mode_name = self.kb.modes.get(mode, {}).get("name", mode)
         self.say(t("match_started", self.lang, mode=mode_name, map=map_name or "?"), priority=2)
         hist = self.tendencies.history()[:3] if opponent else []
@@ -774,6 +811,10 @@ class Coach:
         self.db.end_match(self.match_id, ours, enemy)
         self.say(t("match_ended", self.lang), priority=2)
         mid = self.match_id
+        self.emit("match_end", match_id=mid, mode=st.mode, map=st.map, opponent=st.opponent, ours=ours, enemy=enemy, won=ours > enemy)
+        from ..extras import scoreboard_after_match
+
+        self._spawn(scoreboard_after_match(self, mid))
         await self.review_match(mid)
         await self.learn_from_match(mid)
 
@@ -791,6 +832,7 @@ class Coach:
                  len(utt.audio) / 16000)
         if self.studier and utt.source == "loopback":
             self.studier.feed_transcript(tr.text)
+        self.emit("heard", text=tr.text, lang=lang, source=utt.source)
         if self.cfg.get_path("audio.log_comms", True):
             self.db.add_comms(self.match_id, utt.source, lang, tr.text)
             self._check_comms_tilt(lang)
@@ -895,6 +937,11 @@ class Coach:
                     await self.leave_voice()
             except Exception as e:
                 log.warning("Sprachbefehl %s fehlgeschlagen: %s", vcmd, e)
+            return
+        custom = await self.custom_command(text, lang) if hasattr(self, "custom_command") else None
+        if custom is not None:
+            if custom:
+                self.say(clean_for_speech(custom), priority=2, max_age=60, lang=lang)
             return
         from .tactics import detect_timer_cmd
 
@@ -1027,7 +1074,8 @@ class Coach:
                     blocks.append({"type": "text", "text": f"(Clip R{c['round_no']}: {c['note']})"})
         return blocks
 
-    async def answer(self, question: str, lang: str | None = None) -> str | None:
+    async def answer(self, question: str, lang: str | None = None, learn: bool = True) -> str | None:
+        """learn=False: aus diesem Gespräch nichts dauerhaft merken (Discord-Mitglieder ohne Coach-Admin-Rechte)."""
         self._last_talk = time.time()
         lang = lang or self.lang
         nq = _norm(question)
@@ -1141,7 +1189,9 @@ class Coach:
         if hasattr(self, "note_dialogue"):
             self.note_dialogue("them", question)
             self.note_dialogue("coach", reply)
-        if hasattr(self, "remember_talk"):
+        if hasattr(self, "emit"):
+            self.emit("answer", question=question, reply=reply, lang=lang)
+        if learn and hasattr(self, "remember_talk"):
             self.remember_talk(question, reply, lang)
         return reply
 
@@ -1247,6 +1297,7 @@ class Coach:
             elif e.kind == "match_point" and rules:
                 self._call(t("match_point_us" if e.data["side"] == "us" else "match_point_them", lang), priority=2)
             elif e.kind == "round_end":
+                self.emit("round_end", round=e.data["round"], won=bool(e.data["won"]))
                 self.timers.cancel("bomb")
                 self.tendencies.new_round(e.data["round"] + 1)
                 self.loss_streak = 0 if e.data["won"] else self.loss_streak + 1
@@ -1707,6 +1758,10 @@ class Coach:
             if rows:
                 lines.append(f"\n**{title}:**")
                 lines += [f"- {r['key'] or '?'}: {r['wins'] or 0}/{r['played']} (Ø {r['avg_ours']}:{r['avg_enemy']})" for r in rows]
+        kd = self.db.player_kd()
+        if kd:
+            lines.append("\n**K/D (vom Scoreboard):**")
+            lines += [f"- {r['player']}: {r['kd']:.2f} ({r['kills']}/{r['deaths']} in {r['maps']} Maps)" for r in kd[:12]]
         rt = self.ratings_text()
         if rt:
             lines.append("\n" + rt)
@@ -1819,6 +1874,12 @@ class Coach:
         db.add_chat(session_id, "user", text, lang)
         if len(history) == 0 and source == "chat":
             db.rename_session(session_id, text[:60])
+        custom = await self.custom_command(re.sub(r"^\[[^\]]*\]\s*", "", text) if source.startswith("discord") else text, lang,
+                                           write=source != "discord")
+        if custom is not None:
+            custom = custom or ("Erledigt." if lang == "de" else "Done.")
+            db.add_chat(session_id, "assistant", custom, lang)
+            return custom
         context = "\n\n".join(x for x in [
             f"GAME STATE: {self.tracker.state.summary() if self.tracker.state.active else 'no match running'}",
             f"FOCUS PLAYER: {self.focus_player}" if self.focus_player else "",
@@ -1867,18 +1928,25 @@ class Coach:
                 ok = self.add_callout(data.get("map", ""), data["name"], data.get("zone", ""),
                                       data.get("aliases") or [], data.get("note", ""), "manual")
                 return "saved" if ok else "no map given"
+            if self.plugins is not None and source != "discord":
+                res = await self.plugins.call_tool(name, data)
+                if res is not None:
+                    return res
             return "unknown tool"
 
         # Internet nur mit Erlaubnis: Schalter „Online-Recherche“ oder ausdrücklicher Wunsch in dieser Nachricht
         use_web = bool(self.cfg.get_path("web.research", False)) if web is None else bool(web)
         use_web = use_web and self._web_ok()
-        reply = await self.llm.chat(system, merged, web_search=bool(use_web), client_tools=[P.SAVE_MEMORY_TOOL, P.SAVE_CALLOUT_TOOL],
+        own_tools = self.plugins.tools() if self.plugins is not None and source != "discord" else []
+        reply = await self.llm.chat(system, merged, web_search=bool(use_web), client_tools=[P.SAVE_MEMORY_TOOL, P.SAVE_CALLOUT_TOOL, *own_tools],
                                     tool_handler=handle_tool)
         if not reply:
             reply = t("thinking_error", lang)
         db.add_chat(session_id, "assistant", reply, lang)
         self.last_lang = lang
-        self.remember_talk(text, reply, lang)
+        self.emit("answer", question=text, reply=reply, lang=lang)
+        if source != "discord":  # Gäste auf dem Discord-Server dürfen das Gedächtnis nicht füttern
+            self.remember_talk(text, reply, lang)
         return reply
 
     GAME_WORDS_RE = re.compile(r"\b(cod|call of duty|warzone|cdl|hardpoint|hp|snd|search|control|hijack|map|maps|strat\w*|"
@@ -1999,6 +2067,14 @@ class Coach:
     def remember_talk(self, said: str, reply: str, lang: str) -> None:
         """Was im Gespräch gesagt oder beigebracht wurde, dauerhaft merken – ohne dass man „merk dir“ sagen muss."""
         self._maybe_learn_speech(said, self.__dict__.get("_last_reply", ""), lang)
+        learner = getattr(self, "learner", None)
+        if learner is not None and said:
+            from ..learning import is_correction
+
+            if is_correction(said) and self.__dict__.get("_last_reply"):
+                self._spawn(learner.learn_correction(said, self._last_reply, lang))
+            elif looks_like_question(said) and self._game_question(_norm(said)):
+                learner.note_question(said)
         self._last_reply = reply or ""
         if not self.cfg.get_path("memory.learn_from_talk", True) or not said or len(said.split()) < 3:
             return

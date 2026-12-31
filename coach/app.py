@@ -127,6 +127,24 @@ async def run(cfg, use_discord: bool = True, use_vision: bool = True, use_audio:
     except Exception as e:
         log.warning("Feeds nicht verfügbar: %s", e)
 
+    from . import backup, extras
+    from .brain.local_llm import background_task
+    from .learning import SelfLearner
+    from .plugins import PluginManager
+
+    coach.learner = SelfLearner(cfg, coach)
+    coach.plugins = PluginManager(cfg, coach)
+    coach.plugins.load_all()
+
+    async def backup_loop() -> None:
+        while True:
+            try:
+                if cfg.get_path("backup.auto", True) and not coach.tracker.state.active and await asyncio.to_thread(backup.due):
+                    await asyncio.to_thread(backup.create)
+            except Exception as e:
+                log.warning("Automatische Sicherung fehlgeschlagen: %s", e)
+            await asyncio.sleep(1800)
+
     async def utter_worker() -> None:
         while True:
             utt = await utter_q.get()
@@ -204,6 +222,8 @@ async def run(cfg, use_discord: bool = True, use_vision: bool = True, use_audio:
              asyncio.create_task(keep_model_warm()), asyncio.create_task(warm_voice()),
              asyncio.create_task(autostart_learning())]
     tasks.append(asyncio.create_task(gaming.run()))
+    tasks += [background_task(coach.learner.run()), asyncio.create_task(coach.plugins.run_timers()),
+              asyncio.create_task(extras.remind_loop(coach)), asyncio.create_task(backup_loop())]
     from . import health
 
     tasks.append(asyncio.create_task(health.watch_loop(coach)))  # Selbst-Check: Probleme ehrlich melden
