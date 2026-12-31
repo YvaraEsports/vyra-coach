@@ -124,14 +124,16 @@ async function ensureSession() {
 }
 
 async function send(text) {
-  if (!text.trim()) return;
+  if (!text.trim()) { if (chatUploads.length) toast("Schreib kurz dazu, was ich mit der Datei machen soll", false); return; }
+  const files = chatUploads.splice(0); showUploads("#chatFiles", chatUploads);
   await ensureSession();
-  addMsg("user", text);
+  addMsg("user", text + (files.length ? "\n📎 " + files.map((f) => f.name).join(", ") : ""));
   const wait = addMsg("assistant", "denkt nach …", "thinking");
-  const res = await api("/api/chat", { method: "POST", body: { session_id: sessionId, text, web: $("#webToggle").checked, speak: $("#speakToggle").checked } });
+  const res = await api("/api/chat", { method: "POST", body: { session_id: sessionId, text, web: $("#webToggle").checked, speak: $("#speakToggle").checked, files: files.map((f) => f.id) } });
   wait.remove();
   const d = addMsg("assistant", res.reply || res.error || "Fehler");
-  if (res.reply) addFeedback(d, res.reply, res.lang);
+  if (res.job) followJob(d, res.job);
+  else if (res.reply) addFeedback(d, res.reply, res.lang);
   play(res.audio);
   loadSessions();
 }
@@ -158,7 +160,7 @@ async function startRec() {
       const r = await api("/api/voice", { method: "POST", body: fd });
       wait.remove();
       if (r.error) { addMsg("assistant", r.error); toast("Spracheingabe fehlgeschlagen: " + r.error, false, $("#micBtn")); return; }
-      addMsg("user", "🎙️ " + r.text); addFeedback(addMsg("assistant", r.reply), r.reply, r.lang); play(r.audio); loadSessions();
+      addMsg("user", "🎙️ " + r.text); const m = addMsg("assistant", r.reply); if (r.job) followJob(m, r.job); else addFeedback(m, r.reply, r.lang); play(r.audio); loadSessions();
     };
     rec.start(); $("#micBtn").classList.add("rec");
   } catch (e) { addMsg("assistant", "Mikrofon nicht verfügbar: " + e.message); }

@@ -1,7 +1,7 @@
 """Speicher freigeben / Yvara AI deinstallieren – mit einem Knopf in der App.
 
 Teile, die man einzeln auswählen kann:
-  caches  = KI-Modelle und Zwischenspeicher von Yvara AI (Stimmen, Spracherkennung, Lern-Videos, Logs).
+  caches  = KI-Modelle und Zwischenspeicher von Yvara AI (Stimmen, Spracherkennung, Bild-KI, Lern-Videos, Logs).
             Wird beim nächsten Start bei Bedarf neu geladen.
   ollama  = Ollama komplett: Programm, Autostart und ALLE Ollama-Modelle (auch die anderer Programme).
   data    = deine Daten: Teams, Gedächtnis, Statistiken, Bibliothek, Lern-Tagebuch, eigene Funktionen, Sicherungen,
@@ -69,7 +69,7 @@ def _hf_dirs() -> list[Path]:
 
 
 def cache_paths() -> list[Path]:
-    out = [DATA_DIR / n for n in ("tts_cache", "study_videos", "logs", "app_window", "app_webview")]
+    out = [DATA_DIR / n for n in ("studio/env", "studio/models", "studio/worker.log", "studio/bereit_pakete", "studio/bereit_image", "studio/bereit_video", "studio/bereit_cutout", "tts_cache", "study_videos", "logs", "app_window", "app_webview")]
     out += [ROOT / "models", ROOT / "snapshots"]
     voices = DATA_DIR / "voices"
     if voices.is_dir():
@@ -119,7 +119,7 @@ def ollama_paths() -> list[Path]:
 
 
 def data_paths() -> list[Path]:
-    out = [DATA_DIR / n for n in ("teams", "library", "learning", "plugins", "backups", "restore.json", "caster", "coach.db", "active_team.txt", "sync_code.txt")]
+    out = [DATA_DIR / n for n in ("teams", "library", "learning", "studio/dateien", "studio/uploads", "studio/skills", "studio/regeln.json", "studio/auftraege.json", "plugins", "backups", "restore.json", "caster", "coach.db", "active_team.txt", "sync_code.txt")]
     out += [DATA_DIR / "voices" / n for n in USER_VOICE_DIRS]
     out.append(REPORTS_DIR)
     return [p for p in out if p.exists()]

@@ -147,6 +147,8 @@ def main() -> None:
         backup.apply_pending()  # vorgemerkte Sicherung zurückspielen, solange keine Datenbank offen ist
         from .app import run
 
+        if sys.platform.startswith("linux") and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+            a.no_vision = True  # Server ohne Bildschirm: nichts zum Anschauen
         if a.caster:
             cfg.setdefault("caster", {})["autostart"] = True
         try:

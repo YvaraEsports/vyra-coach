@@ -143,6 +143,9 @@ async def run(cfg, use_discord: bool = True, use_vision: bool = True, use_audio:
     coach.learner = SelfLearner(cfg, coach)
     coach.plugins = PluginManager(cfg, coach)
     coach.plugins.load_all()
+    from .skills.studio import Studio
+
+    coach.studio = Studio(cfg, coach)
 
     async def backup_loop() -> None:
         while True:
@@ -185,6 +188,9 @@ async def run(cfg, use_discord: bool = True, use_vision: bool = True, use_audio:
         except Exception:
             pass
         while True:
+            if getattr(coach, "studio_busy", False):  # Studio erzeugt gerade Bilder und braucht den Grafikspeicher
+                await asyncio.sleep(10)
+                continue
             llm = coach.llm
             if hasattr(llm, "ensure_model"):
                 await llm.ensure_model()
@@ -288,6 +294,7 @@ async def run(cfg, use_discord: bool = True, use_vision: bool = True, use_audio:
     finally:
         if audio_in:
             audio_in.stop()
+        coach.studio.shutdown()
         if teamspeak:
             await teamspeak.disconnect()
         for t in tasks:

@@ -467,7 +467,7 @@ class TTS:
             if eng == "xtts":
                 voice += _voicetrain_mark(str(voice).split("@")[0])
         same = self.opt("same_voice", False, opts)
-        key = f"{eng}|{lang}|mix6|{self.cfg.get_path('tts.rate')}|{voice}|{same}|{self.xtts_speed(opts) if eng == "xtts" else self.speed(opts)}|{text}"
+        key = f"{eng}|{lang}|mix6|{self.cfg.get_path('tts.rate')}|{voice}|{same}|{self.xtts_speed(opts) if eng == 'xtts' else self.speed(opts)}|{text}"
         if opts and opts.get("xtts_temperature") not in (None, "") and eng == "xtts":  # Caster-Emotion
             key += f"|t{opts['xtts_temperature']}"
         return CACHE / f"{hashlib.sha1(key.encode()).hexdigest()[:16]}.{ext}"

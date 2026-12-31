@@ -240,6 +240,7 @@ class Coach:
         self.autolearn = None
         self.feeds = None     # Mehrere Bildquellen (FeedManager), von app.py gesetzt
         self.learner = None   # Selbstlernen (coach/learning.py), von app.py gesetzt
+        self.studio = None    # Allround-Aufträge (coach/skills/studio.py), von app.py gesetzt
         self.plugins = None   # Eigene Funktionen (coach/plugins.py), von app.py gesetzt
         self.caster = None    # Caster-Modus (Kommentator für den Stream), von app.py gesetzt
         self._bg: set[asyncio.Task] = set()
@@ -1876,7 +1877,7 @@ class Coach:
                                      web_search=self._web_ok())
         if report:
             self.team.reports.mkdir(parents=True, exist_ok=True)
-            path = self.team.reports / f"scouting_{re.sub(r'[^\w-]', '_', opponent)}.md"
+            path = self.team.reports / ("scouting_" + re.sub(r"[^\w-]", "_", opponent) + ".md")
             path.write_text(report, encoding="utf-8")
             self.db.add_memory(f"Scouting-Report zu {opponent} erstellt ({time.strftime('%d.%m.%Y')}), liegt unter reports/{path.name}", "scout")
             await self.notify(report[:1800], path)

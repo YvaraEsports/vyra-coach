@@ -294,8 +294,10 @@ class WebUI:
         r.add_post("/api/speech/vocab", self.speech_vocab)
         r.add_post("/api/speech/practice", self.speech_practice)
         r.add_post("/api/speech/choose", self.speech_choose)
+        from .studio_routes import StudioRoutes
         from .v1_routes import V1Routes
 
+        StudioRoutes(self)
         self.v1 = V1Routes(self)  # Selbstlernen, Werkstatt, Team-Werkzeuge, Sicherungen
 
     async def start(self, port: int) -> None:
@@ -317,7 +319,19 @@ class WebUI:
             log.warning("TTS für Chat fehlgeschlagen: %s", e)
             return None
 
-    async def _chat_reply(self, sid: int, text: str, web_flag, speak: bool) -> dict:
+    async def _chat_reply(self, sid: int, text: str, web_flag, speak: bool, files: list | None = None) -> dict:
+        from .studio_routes import chat_job
+
+        from ..skills import SkillError
+
+        try:
+            job = chat_job(self.coach, sid, text, bool(web_flag), files)
+        except SkillError as e:
+            return {"reply": str(e), "lang": "de", "audio": None, "session_id": sid}
+        if job:  # Auftrag statt Plauderei: läuft im Hintergrund weiter, der Chat zeigt den Fortschritt
+            reply = "Mach ich." if job.lang == "de" else "On it."
+            return {"reply": reply, "lang": job.lang, "audio": await self._speak_file(reply, job.lang) if speak else None,
+                    "session_id": sid, "job": job.id}
         reply = await self.coach.chat(sid, text, web=web_flag)
         lang = self.coach.last_lang
         audio = await self._speak_file(reply, lang) if speak else None
@@ -456,6 +470,8 @@ class WebUI:
         self._shutting_down = True
 
         async def shutdown() -> None:
+            if getattr(self.coach, "studio", None):  # laufende Video-/Bild-Programme mit beenden
+                self.coach.studio.shutdown()
             llm = getattr(self.coach, "llm", None)
             models = {getattr(llm, "model", None)}
             gm = getattr(self.coach, "gaming_mode", None)
@@ -784,7 +800,8 @@ class WebUI:
         if not text:
             raise web.HTTPBadRequest(text="leer")
         sid = int(data.get("session_id") or self.coach.db.new_session())
-        return web.json_response(await self._chat_reply(sid, text, data.get("web"), bool(data.get("speak"))))
+        return web.json_response(await self._chat_reply(sid, text, data.get("web"), bool(data.get("speak")),
+                                                         data.get("files")))
 
     async def voice(self, req):
         if not self.coach.stt:

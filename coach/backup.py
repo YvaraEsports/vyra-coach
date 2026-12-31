@@ -19,8 +19,8 @@ from pathlib import Path
 from .config import ROOT
 
 log = logging.getLogger(__name__)
-FOLDERS = ("data/teams", "data/library", "data/learning", "data/plugins", "data/caster")
-FILES = ("config.yaml", "data/active_team.txt", "data/knowledge/maps.yaml")
+FOLDERS = ("data/teams", "data/library", "data/learning", "data/plugins", "data/caster", "data/studio/skills")
+FILES = ("config.yaml", "data/active_team.txt", "data/knowledge/maps.yaml", "data/studio/regeln.json")
 SKIP_DIRS = {"clips", "__pycache__"}
 NAME_RE = re.compile(r"yvara_\d{4}-\d{2}-\d{2}_\d{6}(_\w+)?\.zip")
 KEEP = 10
