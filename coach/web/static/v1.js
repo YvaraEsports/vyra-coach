@@ -24,7 +24,7 @@ function slGrowth(rows) {
   const v = rows.map((r) => r.lektionen + r.erinnerungen), max = Math.max(...v, 1);
   return `<div class="slbars" role="img" aria-label="Gesamtwissen von ${v[0]} auf ${v[v.length - 1]} Einträge gewachsen">`
     + rows.map((r, i) => `<i style="height:${Math.max(3, v[i] / max * 100)}%" title="${r.day.split("-").reverse().join(".")}: ${v[i]} Einträge"></i>`).join("")
-    + `</div><div class="row between slaxis"><small class="hint">${rows[0].day.split("-").reverse().join(".")}: ${v[0]} Einträge</small><small class="hint">heute: ${v[v.length - 1]} Einträge</small></div>`;
+    + `</div><div class="row between slaxis"><small class="hint">${rows[0].day.split("-").reverse().join(".")}: ${v[0]} Einträge gesamt</small><small class="hint">heute: ${v[v.length - 1]}</small></div>`;
 }
 async function loadLearning() {
   const d = await api("/api/learning");
@@ -52,7 +52,7 @@ $("#slRun").onclick = async () => {
   $("#slBusy").textContent = "";
   if (!failed(r)) {
     const t = r.result.tidy || {}, n = r.result.gaps || 0;
-    notice("Durchgang fertig", `${n} neue Wissenslücken gefunden, ${t.merged || 0} ähnliche Erinnerungen zusammengefasst, ${t.outdated || 0} überholte archiviert.`, "learn");
+    notice("Durchgang fertig", `Neue Wissenslücken: ${n}. Zusammengefasste Erinnerungen: ${t.merged || 0}. Überholte ins Archiv: ${t.outdated || 0}.`, "learn");
   }
   loadLearning();
 };

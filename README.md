@@ -23,6 +23,9 @@ Sie spricht Deutsch und Englisch, ist locker drauf, wenn Zeit dafür ist, und ab
 | **Planen** | Gameplan pro Map/Modus/Gegner, Wochen-Trainingsplan mit Drills, Scouting-Report über Gegner (mit Online-Recherche) |
 | **Chat-App** | Eigene Oberfläche im Browser: Chatten (Text oder Stimme), Chatverläufe, Langzeitgedächtnis, Team-Projekte, Lern-Modus, Einstellungen |
 | **Teams** | Getrennte Projekte, z. B. „Yvara Main“ und „Yvara Z8“, jeweils mit eigenem Gedächtnis, Chats, Profilen, Stats und Reports |
+| **Selbstlernen (1.0)** | Wird im laufenden Betrieb von allein besser: merkt sich Korrekturen, findet Wissenslücken, sucht passende Videos, hält das Gedächtnis sauber |
+| **Werkstatt (1.0)** | Eigene Funktionen selbst schreiben oder von der KI entwerfen lassen, mit Editor und Vorlagen |
+| **Team-Werkzeuge (1.0)** | Map-Veto aus euren Ergebnissen, Ziele pro Spieler, Termine mit Erinnerung, K/D vom Scoreboard lesen, tägliche Sicherungen |
 | **Auto-Update** | Holt neue Versionen selbst von GitHub, eure Daten bleiben erhalten |
 | **Stimme** | Lokale Stimme (Piper, offline, eigene Stimme möglich) oder Online-Stimme (Edge), Ausgabe im Discord-Voice oder lokal |
 
@@ -71,18 +74,23 @@ Twitch hat einige Sekunden Verzögerung, das passt für Coaching und Feedback, a
 
 ## Installation
 
-Du brauchst: **Python 3.12**, **ffmpeg**, einen **Anthropic-API-Key** (Yvaras Gehirn) und für Discord einen **Bot-Token**.
+**Herunterladen:** auf GitHub grüner Knopf **Code → Download ZIP**, oder direkt
+[vyra-coach-main.zip](https://github.com/yvaraesports/vyra-coach/archive/refs/heads/main.zip). Entpacken und den Ordner dahin
+legen, wo er bleiben soll. Alles läuft kostenlos und lokal, ein API-Key ist nicht nötig. Nur für Discord brauchst du einen
+**Bot-Token**. Plane 15 bis 20 GB freien Speicher ein.
+
+**Schon installiert?** Dann nichts neu herunterladen: Yvara AI holt sich neue Versionen beim Start selbst, eure Daten bleiben.
 
 ### Windows 10/11
-1. Python 3.12 von [python.org](https://www.python.org/downloads/) installieren (Haken bei „Add to PATH“).
-2. Ordner entpacken, `install_windows.bat` doppelklicken (installiert auch ffmpeg über winget).
-3. `.env` öffnen und Keys eintragen (siehe unten).
-4. `start_windows.bat` starten. Ohne Discord: `start_local_windows.bat`.
+1. `install_windows.bat` doppelklicken. Sie installiert Python, ffmpeg, Deno und Ollama, falls etwas fehlt.
+   Meldet Windows „Der Computer wurde durch Windows geschützt“: *Weitere Informationen → Trotzdem ausführen*.
+2. Auf dem Desktop **Yvara AI** doppelklicken. Beim ersten Start lädt sie das KI-Modell (ca. 8 GB, einmalig).
+3. Nur für Discord: `.env` öffnen und `DISCORD_TOKEN` eintragen (siehe unten).
 
 ### macOS 13+
 1. [Homebrew](https://brew.sh) installieren.
-2. Im Terminal: `cd` in den Ordner, dann `./install_mac.sh`.
-3. `.env` öffnen und Keys eintragen.
+2. Programm **Terminal** öffnen, `bash ` tippen (mit Leerzeichen), die Datei `install_mac.sh` aus dem Finder ins Terminal ziehen, Enter.
+3. Nur für Discord: `.env` öffnen und `DISCORD_TOKEN` eintragen.
 4. **Systemeinstellungen > Datenschutz & Sicherheit:** Terminal Zugriff auf *Bildschirmaufnahme*, *Mikrofon* und (für Push-to-Talk) *Bedienungshilfen* geben.
 5. `start_mac.command` doppelklicken. Ohne Discord: `start_local_mac.command`.
 6. **Discord-Comms auf dem Mac mithören:** macOS kann PC-Ton nicht direkt abgreifen. Installiere `brew install blackhole-2ch`,
@@ -309,6 +317,38 @@ Sie versteht so das Spiel und den Team-Zusammenhang und du kannst sie direkt daz
 Was ihr Yvara AI erzählt oder beibringt (Rollen, Strats, Callouts, wie ihr gecoacht werden wollt), merkt sie sich von
 selbst – ohne „merk dir“. Alles steht im Tab **Gedächtnis** (mit Herkunft) und kann dort gelöscht werden.
 
+## 🌱 Selbstlernen (ab 1.0)
+
+Solange Yvara AI offen ist und ihr gerade nicht spielt, lernt sie von allein weiter. Dafür braucht es kein Update:
+
+- **Korrekturen:** „Nein, das stimmt nicht, auf Raid ist das der dritte Hill“. Sie merkt sich, wie es richtig ist, und
+  hält sich ab dann daran.
+- **Wissenslücken:** Aus euren Fragen und Ergebnissen erkennt sie, was sie noch nicht gut kann. Läuft die Fortbildung,
+  sucht sie dazu passende Videos zuerst.
+- **Eigene Zahlen:** Aus euren Matches rechnet sie Stärken und Schwächen pro Map und Modus aus.
+- **Aufräumen:** Ähnliche Erinnerungen fasst sie zusammen, überholte kommen ins Archiv. Von dort holst du sie mit einem Klick zurück.
+- **Taktiken bewerten:** Bei „Eigene Taktiken“ sagst du mit einem Klick, ob eine Idee geklappt hat.
+
+Alles steht im Tab **Lernen** ganz oben, mit Tagebuch und Schalter. Ehrlich gesagt: Das KI-Modell selbst bleibt gleich,
+schlauer wird ihr gespeichertes Wissen, das sie bei jeder Antwort benutzt.
+
+## 🧩 Werkstatt: eigene Funktionen (ab 1.0)
+
+Tab **Werkstatt**: Wunsch beschreiben und die KI schreibt einen Entwurf, oder eine Vorlage laden und selbst ändern.
+Einschalten kannst nur du, in der App. Anleitung: [EIGENE_FUNKTIONEN.md](EIGENE_FUNKTIONEN.md).
+
+## 🏆 Team-Werkzeuge (ab 1.0)
+
+| Was | Per Stimme oder Chat | In der App |
+|---|---|---|
+| Map-Veto | „Coach, Veto gegen Atlas“ | Match → 🗺️ Veto, `/match veto` |
+| Ziele | „Coach, Ziel für Max: öfter traden“ | Team → Ziele pro Spieler |
+| Termine | „Coach, Termin Scrim gegen Atlas morgen um 20 Uhr“ | Match → Termine, `/match termine` |
+| K/D | „Coach, lies das Scoreboard“ | Match → 📊 Scoreboard lesen |
+
+**Sicherungen:** Einmal am Tag landet alles Gelernte als ZIP in `data/backups` (die letzten 10 bleiben). Zurückspielen
+unter *Einstellungen → Sicherungen*. Discord-Token, Stimmen und Clip-Bilder sind nicht dabei.
+
 ## Taktik: Strat-Board, Heatmaps, Timer, Gegner-Muster
 
 - **Strat-Board** (App → Tab **Taktik** → „Neue Strat zeichnen“): Pfeile, Freihand, Bereiche, Gegner (✕), Spieler
@@ -419,6 +459,8 @@ Größere Abstände bzw. weniger Bilder sparen Geld. Spracherkennung, Stimme und
 coach/
   app.py            Start & Verdrahtung          brain/coach.py   Coach-Gehirn (Calls, Reviews, Lernen, Chat)
   discord_bot.py    Slash-Commands, Voice         brain/prompts.py Persönlichkeit, Prompts, JSON-Schemas
+  learning.py       Selbstlernen                 plugins.py       Eigene Funktionen (plugin_api.py, plugin_examples/)
+  extras.py         Veto, Ziele, Termine, K/D    backup.py        Sicherungen
   teams.py          Team-Projekte                 brain/llm.py     Claude-Anbindung (Tools, Websuche, Fallbacks)
   web/              Chat-App (aiohttp + HTML/JS)  study/           Lern-Modus, Taktik-Bibliothek, Playbooks
   audio/            Mikro/Loopback, VAD, Whisper, Piper/Edge-TTS, Sprach-Warteschlange
@@ -445,7 +487,8 @@ Tipp: In CoD unter Grafik „VRAM-Skalierungsziel“ auf 70–80 % stellen, dami
 - **Internet nur mit Erlaubnis:** Websuche nur mit dem Schalter „Online-Recherche“ oder wenn ihr ausdrücklich darum bittet
   („recherchier mal …“, „google mal …“).
 - **Die KI kann nichts ausführen:** keine Befehle, kein Code, kein Dateizugriff, kein Hochladen. KI-Antworten werden nur
-  gesprochen/angezeigt. Updates kommen ausschließlich aus dem eingestellten Repo.
+  gesprochen/angezeigt. Einzige Ausnahme sind deine eigenen Funktionen aus der Werkstatt: Die KI darf sie entwerfen, einschalten
+  kannst nur du in der App (nicht über Discord). Eine eingeschaltete Funktion darf alles, was Yvara AI darf. Updates kommen ausschließlich aus dem eingestellten Repo.
 - **Schutz der App-Oberfläche (ab 0.21):** Fremde Webseiten im Browser können die Oberfläche auf `127.0.0.1` nicht mehr
   fernsteuern (Origin-/Host-Prüfung gegen CSRF und DNS-Rebinding). Die KI-Adresse (`llm.base_url`) muss auf diesem PC
   oder im Heimnetz liegen.

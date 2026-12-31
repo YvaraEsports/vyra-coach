@@ -28,6 +28,12 @@ if errorlevel 1 (
   winget install -e --id DenoLand.Deno --accept-source-agreements --accept-package-agreements
 )
 
+where ollama >nul 2>nul
+if errorlevel 1 if not exist "%LOCALAPPDATA%\Programs\Ollama\ollama.exe" (
+  echo Installiere Ollama ^(die lokale KI^) ...
+  winget install -e --id Ollama.Ollama --accept-source-agreements --accept-package-agreements
+)
+
 if not exist .venv (
   py -3.12 -m venv .venv 2>nul || py -3 -m venv .venv
 )
@@ -42,6 +48,7 @@ python -m coach shortcut
 
 echo.
 echo Fertig! Naechste Schritte:
-echo  1. .env oeffnen und ANTHROPIC_API_KEY + DISCORD_TOKEN eintragen
-echo  2. Auf dem Desktop "Yvara AI" doppelklicken (oder start_windows.bat)
+echo  1. Auf dem Desktop "Yvara AI" doppelklicken ^(oder start_windows.bat^)
+echo  2. Nur fuer Discord: .env oeffnen und DISCORD_TOKEN eintragen ^(niemandem schicken^)
+echo  Beim ersten Start laedt Yvara AI das KI-Modell ^(ca. 8 GB^) - einmalig.
 pause
